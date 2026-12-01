@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@quantumoriginal/login-sdk": "git+https://github.com/HolographicLab/QuantumOriginal-Login-SDK.git#de829ffc84f7c8e1bc83e32a40015e29fa89959d",
+    "@quantumoriginal/login-sdk": "git+https://github.com/HolographicLab/QuantumOriginal-Login-SDK.git#c406d4b9366c529c26877cc152a1e1f9a7edf63b",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

@@ -2,7 +2,6 @@ import {
   AccountFrozenError,
   extractTicketFromUrl,
   LocalStorageTokenStorage,
-  LoginClientId,
   QoAuthClient,
   QoAuthError,
   QoAuthUser,
@@ -20,8 +19,7 @@ const CAS_PORTAL_URL: string =
 export const casClient = new QoAuthClient({
   apiBaseUrl: QAPI_BASE_URL,
   authPortalUrl: CAS_PORTAL_URL,
-  // Upstream SDK de829ff does not yet include 'orin' in LoginClientId; runtime accepts it verbatim.
-  clientId: 'orin' as LoginClientId,
+  clientId: 'orin',
   storage: new LocalStorageTokenStorage(STORAGE_PREFIX),
 });
 
