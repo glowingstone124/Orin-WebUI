@@ -13,6 +13,26 @@ export interface OrinStatus {
   remotesCount: number;
 }
 
+export interface OrinAuthInfo {
+  casEnabled: boolean;
+  allowInstanceToken: boolean;
+  qapiBaseUrl: string | null;
+  clientId: string;
+}
+
+export interface OrinAuthMe {
+  authType: 'cas' | 'instance';
+  uid?: number | null;
+  username?: string;
+  clientId?: string;
+}
+
+export interface OrinInstanceProfile {
+  id: string;
+  name: string;
+  url: string;
+}
+
 export interface PipelineDurationMetrics {
   pipelineName: string;
   runsCount: number;
@@ -40,9 +60,18 @@ export interface Pipeline {
   repository: string | null;
   triggers: string[];
   hasManualToken: boolean;
-  manualToken?: string | null;
   actions: string[];
   metrics?: PipelineDurationMetrics;
+}
+
+export interface PipelineSavePayload {
+  name: string;
+  enabled: boolean;
+  repository: string | null;
+  triggers: string[];
+  manualToken?: string | null;
+  clearManualToken?: boolean;
+  actions: string[];
 }
 
 export type JobStatusType = 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED';
@@ -74,6 +103,13 @@ export interface RemoteNode {
   name: string;
   url: string;
   hasToken: boolean;
+}
+
+export interface RemoteNodeHealth extends RemoteNode {
+  status: string;
+  httpStatus?: number | null;
+  latencyMs?: number | null;
+  error?: string | null;
 }
 
 export interface TriggerRequest {
@@ -111,4 +147,3 @@ export interface ActionSavePayload {
   scriptContent: string;
   manifestContent?: string;
 }
-

@@ -2,12 +2,13 @@ import React from 'react';
 
 export type ViewType = 'dashboard' | 'pipelines' | 'scripts' | 'jobs' | 'cluster' | 'settings';
 
-interface SidebarProps {
+export interface SidebarProps {
   currentView: ViewType;
   onSelectView: (view: ViewType) => void;
   jobsCount: number;
   pipelinesCount: number;
   scriptsCount?: number;
+  activeJobsCount?: number;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -16,14 +17,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   jobsCount,
   pipelinesCount,
   scriptsCount,
+  activeJobsCount = 0,
 }) => {
-  const navItems: { id: ViewType; label: string; code: string; count?: number }[] = [
-    { id: 'dashboard', label: '控制台总览', code: '01' },
-    { id: 'pipelines', label: '流水线配置', code: '02', count: pipelinesCount },
-    { id: 'scripts', label: '动作脚本库', code: '03', count: scriptsCount },
-    { id: 'jobs', label: '任务与日志', code: '04', count: jobsCount },
-    { id: 'cluster', label: '多节点集群', code: '05' },
-    { id: 'settings', label: '服务设置', code: '06' },
+  const navItems: { id: ViewType; label: string; shortcut: string; count?: number }[] = [
+    { id: 'dashboard', label: '控制台总览', shortcut: '1' },
+    { id: 'pipelines', label: '流水线配置', shortcut: '2', count: pipelinesCount },
+    { id: 'scripts', label: '动作脚本库', shortcut: '3', count: scriptsCount },
+    { id: 'jobs', label: '任务队列', shortcut: '4', count: jobsCount },
+    { id: 'cluster', label: '多节点集群', shortcut: '5' },
+    { id: 'settings', label: '服务设置', shortcut: '6' },
   ];
 
   return (
@@ -47,12 +49,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectView(item.id)}
+                  title={`快捷键: Alt+${item.shortcut} 或 ${item.shortcut}`}
                   style={{
                     width: '100%',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    padding: '12px 20px',
+                    padding: '12px 18px',
                     backgroundColor: isActive
                       ? 'color-mix(in srgb, var(--primary) 12%, transparent)'
                       : 'transparent',
@@ -67,17 +70,48 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     transition: 'none',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span
                       style={{
                         fontFamily: 'var(--font-mono)',
                         fontSize: '0.75rem',
+                        fontWeight: 600,
                         color: isActive ? 'var(--primary)' : 'var(--text-secondary)',
                       }}
                     >
-                      [{item.code}]
+                      [{item.shortcut}]
                     </span>
                     <span>{item.label}</span>
+                    {item.id === 'jobs' && activeJobsCount > 0 && (
+                      <span
+                        title={`${activeJobsCount} 个正在运行或排队中的任务`}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          padding: '1px 5px',
+                          fontSize: '0.6875rem',
+                          fontFamily: 'var(--font-mono)',
+                          fontWeight: 700,
+                          backgroundColor: 'color-mix(in srgb, var(--primary) 15%, transparent)',
+                          color: 'var(--primary)',
+                          border: '1px solid var(--primary)',
+                          lineHeight: '14px',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            width: '4px',
+                            height: '4px',
+                            marginRight: '3px',
+                            backgroundColor: 'var(--primary)',
+                            flexShrink: 0,
+                          }}
+                        />
+                        {activeJobsCount}
+                      </span>
+                    )}
                   </div>
                   {item.count !== undefined && (
                     <span

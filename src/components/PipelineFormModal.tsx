@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
-import { Pipeline } from '../types/orin';
+import { Pipeline, PipelineSavePayload } from '../types/orin';
 
 interface PipelineFormModalProps {
   isOpen: boolean;
@@ -28,6 +28,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
   const [repository, setRepository] = useState('');
   const [triggers, setTriggers] = useState<string[]>(['manual']);
   const [manualToken, setManualToken] = useState('');
+  const [clearManualToken, setClearManualToken] = useState(false);
   const [actions, setActions] = useState<string[]>([]);
   const [newActionInput, setNewActionInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -47,7 +48,8 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
         setEnabled(pipeline.enabled);
         setRepository(pipeline.repository || '');
         setTriggers([...pipeline.triggers]);
-        setManualToken(pipeline.manualToken || '');
+        setManualToken('');
+        setClearManualToken(false);
         setActions([...pipeline.actions]);
       } else {
         setName('');
@@ -55,6 +57,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
         setRepository('');
         setTriggers(['manual']);
         setManualToken('');
+        setClearManualToken(false);
         setActions([]);
       }
 
@@ -103,12 +106,13 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
     }
 
     setSubmitting(true);
-    const payload: Partial<Pipeline> = {
+    const payload: PipelineSavePayload = {
       name: name.trim(),
       enabled,
       repository: repository.trim() || null,
       triggers,
       manualToken: manualToken.trim() || null,
+      clearManualToken: mode === 'edit' ? clearManualToken : undefined,
       actions,
     };
 
@@ -323,10 +327,16 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
           </label>
           <input
             id="pipeline-token-input"
-            type="text"
+            type="password"
+            autoComplete="new-password"
+            disabled={clearManualToken}
             value={manualToken}
             onChange={(e) => setManualToken(e.target.value)}
-            placeholder="输入触发时的鉴权密钥"
+            placeholder={
+              mode === 'edit'
+                ? '留空保留现有密钥，输入新值可更换'
+                : '输入触发时的鉴权密钥'
+            }
             style={{
               width: '100%',
               padding: '8px 12px',
@@ -336,6 +346,27 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
               fontFamily: 'var(--font-mono)',
             }}
           />
+          {mode === 'edit' && pipeline?.hasManualToken && (
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                marginTop: '8px',
+                fontSize: '0.75rem',
+                fontFamily: 'var(--font-mono)',
+                color: 'var(--text-secondary)',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={clearManualToken}
+                onChange={(e) => setClearManualToken(e.target.checked)}
+              />
+              <span>清除现有 manualToken</span>
+            </label>
+          )}
         </div>
 
         <div>

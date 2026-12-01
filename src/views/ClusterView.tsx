@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { RemoteNode } from '../types/orin';
+import { api } from '../api/client';
+import { RemoteNode, RemoteNodeHealth } from '../types/orin';
 
 interface ClusterViewProps {
   nodes: RemoteNode[];
@@ -7,47 +8,30 @@ interface ClusterViewProps {
 }
 
 export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) => {
-  const [pingResults, setPingResults] = useState<Record<string, { status: string; ms?: number }>>({});
-  const [pinging, setPinging] = useState<Record<string, boolean>>({});
+  const [healthByNode, setHealthByNode] = useState<Record<string, RemoteNodeHealth>>({});
+  const [probing, setProbing] = useState(false);
+  const [probeError, setProbeError] = useState<string | null>(null);
 
-  const handlePing = async (node: RemoteNode) => {
-    setPinging((prev) => ({ ...prev, [node.name]: true }));
-    const startTime = performance.now();
+  const handleProbeAll = async () => {
+    setProbing(true);
+    setProbeError(null);
     try {
-      // Test ping via fetch with short timeout
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3000);
-      const res = await fetch(`${node.url}/`, {
-        method: 'GET',
-        signal: controller.signal,
-        mode: 'cors',
-      });
-      clearTimeout(timeoutId);
-      const elapsed = Math.round(performance.now() - startTime);
-      if (res.ok) {
-        setPingResults((prev) => ({
-          ...prev,
-          [node.name]: { status: 'ONLINE', ms: elapsed },
-        }));
-      } else {
-        setPingResults((prev) => ({
-          ...prev,
-          [node.name]: { status: `HTTP ${res.status}`, ms: elapsed },
-        }));
+      const results = await api.getClusterNodesHealth();
+      const map: Record<string, RemoteNodeHealth> = {};
+      for (const item of results) {
+        map[item.name] = item;
       }
+      setHealthByNode(map);
     } catch (err: unknown) {
-      setPingResults((prev) => ({
-        ...prev,
-        [node.name]: { status: 'OFFLINE / UNREACHABLE' },
-      }));
+      setProbeError(err instanceof Error ? err.message : String(err));
     } finally {
-      setPinging((prev) => ({ ...prev, [node.name]: false }));
+      setProbing(false);
     }
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h1
             style={{
@@ -60,22 +44,58 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
             多节点集群编排 ({nodes.length} 远程节点)
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={onRefresh}
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            type="button"
+            onClick={() => void handleProbeAll()}
+            disabled={probing || nodes.length === 0}
+            style={{
+              padding: '6px 14px',
+              backgroundColor: 'var(--card-surface)',
+              color: 'var(--primary)',
+              border: '1px solid var(--primary)',
+              fontFamily: 'var(--font-mono)',
+              fontSize: '0.75rem',
+              fontWeight: 600,
+              cursor: probing || nodes.length === 0 ? 'not-allowed' : 'pointer',
+              opacity: nodes.length === 0 ? 0.6 : 1,
+            }}
+          >
+            {probing ? 'PROBING...' : 'PROBE ALL NODES'}
+          </button>
+          <button
+            type="button"
+            onClick={onRefresh}
+            style={{
+              padding: '6px 14px',
+              backgroundColor: 'var(--card-surface)',
+              color: 'var(--text-main)',
+              border: '1px solid var(--split)',
+              fontFamily: 'var(--font-mono)',
+              fontSize: '0.75rem',
+              fontWeight: 600,
+            }}
+          >
+            REFRESH NODES
+          </button>
+        </div>
+      </div>
+
+      {probeError && (
+        <div
+          role="alert"
           style={{
-            padding: '6px 14px',
-            backgroundColor: 'var(--card-surface)',
-            color: 'var(--text-main)',
-            border: '1px solid var(--split)',
+            padding: '10px 14px',
+            border: '1px solid var(--error)',
+            backgroundColor: 'color-mix(in srgb, var(--error) 10%, transparent)',
+            color: 'var(--error)',
             fontFamily: 'var(--font-mono)',
-            fontSize: '0.75rem',
-            fontWeight: 600,
+            fontSize: '0.8125rem',
           }}
         >
-          REFRESH NODES
-        </button>
-      </div>
+          节点连通性探测失败: {probeError}
+        </div>
+      )}
 
       {/* Cluster Topology Diagram */}
       <div
@@ -120,7 +140,7 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
               [PRIMARY HOST]
             </div>
             <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--title-color)' }}>
-              Local Orin Instance
+              Active Orin Instance
             </div>
           </div>
 
@@ -170,8 +190,7 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
         }}
       >
         {nodes.map((node) => {
-          const ping = pingResults[node.name];
-          const isPinging = pinging[node.name];
+          const ping = healthByNode[node.name];
 
           return (
             <div
@@ -219,7 +238,7 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
                             : 'var(--error)',
                       }}
                     >
-                      {ping.status} {ping.ms != null ? `(${ping.ms}ms)` : ''}
+                      {ping.status} {ping.latencyMs != null ? `(${ping.latencyMs}ms)` : ''}
                     </span>
                   )}
                 </div>
@@ -245,6 +264,20 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
                 >
                   TOKEN: {node.hasToken ? 'CONFIGURED' : 'NONE'}
                 </div>
+
+                {ping?.error && (
+                  <div
+                    style={{
+                      fontSize: '0.75rem',
+                      fontFamily: 'var(--font-mono)',
+                      color: 'var(--error)',
+                      marginTop: '6px',
+                      wordBreak: 'break-word',
+                    }}
+                  >
+                    {ping.error}
+                  </div>
+                )}
               </div>
 
               <div
@@ -257,8 +290,8 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
               >
                 <button
                   type="button"
-                  onClick={() => handlePing(node)}
-                  disabled={isPinging}
+                  onClick={() => void handleProbeAll()}
+                  disabled={probing}
                   style={{
                     padding: '6px 14px',
                     backgroundColor: 'var(--card-surface)',
@@ -267,10 +300,10 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
                     fontFamily: 'var(--font-mono)',
                     fontSize: '0.75rem',
                     fontWeight: 600,
-                    cursor: isPinging ? 'not-allowed' : 'pointer',
+                    cursor: probing ? 'not-allowed' : 'pointer',
                   }}
                 >
-                  {isPinging ? 'PINGING...' : 'TEST CONNECTIVITY'}
+                  {probing ? 'PROBING...' : 'TEST VIA PRIMARY'}
                 </button>
               </div>
             </div>

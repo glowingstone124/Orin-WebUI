@@ -1,0 +1,94 @@
+/* Syntax colouring and editor surface. The editor is always dark, in both themes, like the log terminal. */
+
+.code-editor {
+  display: flex;
+  min-height: 220px;
+  resize: vertical;
+  overflow: hidden;
+  background-color: var(--code-bg);
+  color: var(--code-text);
+  border: 1px solid var(--split);
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.code-editor:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.code-editor__gutter,
+.code-editor__layer,
+.code-editor__input {
+  margin: 0;
+  padding: 12px;
+  font: inherit;
+  line-height: inherit;
+  tab-size: 2;
+  white-space: pre;
+}
+
+.code-editor__gutter {
+  flex: none;
+  min-width: 3.5em;
+  padding-right: 10px;
+  overflow: hidden;
+  text-align: right;
+  color: #6b7280;
+  border-right: 1px solid #1f2937;
+  user-select: none;
+}
+
+.code-editor__surface {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.code-editor__layer,
+.code-editor__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Extra room so the layer can scroll as far as the textarea even when its scrollbars take space. */
+.code-editor__layer {
+  overflow: hidden;
+  padding-right: 28px;
+  padding-bottom: 28px;
+  pointer-events: none;
+}
+
+.code-editor__input {
+  overflow: auto;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--code-text);
+}
+
+.code-editor__input::placeholder {
+  color: #6b7280;
+}
+
+.code-editor__input::selection {
+  background: rgba(91, 155, 246, 0.35);
+  color: transparent;
+}
+
+.tok-comment { color: #7c8aa5; font-style: italic; }
+.tok-string { color: #54d88e; }
+.tok-number { color: #f6c866; }
+.tok-keyword { color: #5b9bf6; font-weight: 600; }
+.tok-type { color: #a3c7ff; }
+.tok-function { color: #7dd3c8; }
+.tok-variable { color: #f6a86b; }
+.tok-annotation { color: #c4a7ff; }
+.tok-key { color: #a3c7ff; }
+.tok-table { color: #5b9bf6; font-weight: 600; }
+.tok-operator { color: #9ca3af; }

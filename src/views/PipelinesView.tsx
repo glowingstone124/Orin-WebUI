@@ -23,15 +23,89 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
   onEditScript,
 }) => {
   const [filter, setFilter] = useState('');
+  const [triggerFilter, setTriggerFilter] = useState<string>('ALL');
 
-  const filtered = pipelines.filter(
-    (p) =>
-      p.name.toLowerCase().includes(filter.toLowerCase()) ||
-      (p.repository && p.repository.toLowerCase().includes(filter.toLowerCase()))
-  );
+  // Search filter by pipeline name, action name, repository, or trigger mode
+  const filtered = pipelines.filter((p) => {
+    if (triggerFilter !== 'ALL') {
+      const hasTrigger = p.triggers.some(
+        (t) => t.toUpperCase() === triggerFilter.toUpperCase()
+      );
+      if (!hasTrigger) return false;
+    }
+
+    const q = filter.trim().toLowerCase();
+    if (!q) return true;
+
+    const matchName = p.name.toLowerCase().includes(q);
+    const matchRepo = Boolean(p.repository && p.repository.toLowerCase().includes(q));
+    const matchActions = Boolean(p.actions && p.actions.some((a) => a.toLowerCase().includes(q)));
+    const matchTriggers = Boolean(p.triggers && p.triggers.some((t) => t.toLowerCase().includes(q)));
+
+    return matchName || matchRepo || matchActions || matchTriggers;
+  });
+
+  const renderTriggerBadges = (triggers: string[]) => {
+    if (!triggers || triggers.length === 0) {
+      return (
+        <span
+          style={{
+            padding: '2px 6px',
+            fontSize: '0.6875rem',
+            fontFamily: 'var(--font-mono)',
+            border: '1px solid var(--split)',
+            color: 'var(--text-muted)',
+          }}
+        >
+          NONE
+        </span>
+      );
+    }
+
+    return triggers.map((trig) => {
+      const norm = trig.toUpperCase();
+      let color = 'var(--text-main)';
+      let border = 'var(--split)';
+      let bg = 'var(--background-secondary)';
+
+      if (norm === 'MANUAL') {
+        color = 'var(--primary)';
+        border = 'var(--primary)';
+        bg = 'color-mix(in srgb, var(--primary) 10%, transparent)';
+      } else if (norm === 'GITHUB') {
+        color = 'var(--info)';
+        border = 'var(--info)';
+        bg = 'color-mix(in srgb, var(--info) 10%, transparent)';
+      } else if (norm === 'CRON') {
+        color = 'var(--warning)';
+        border = 'var(--warning)';
+        bg = 'color-mix(in srgb, var(--warning) 10%, transparent)';
+      }
+
+      return (
+        <span
+          key={trig}
+          style={{
+            padding: '2px 6px',
+            fontSize: '0.6875rem',
+            fontFamily: 'var(--font-mono)',
+            fontWeight: 700,
+            letterSpacing: '0.05em',
+            textTransform: 'uppercase',
+            border: `1px solid ${border}`,
+            backgroundColor: bg,
+            color,
+          }}
+        >
+          {norm}
+        </span>
+      );
+    });
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {/* Top Header & Search / Filters */}
       <div
         style={{
           display: 'flex',
@@ -54,22 +128,71 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
           </h1>
         </div>
 
-        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-          <input
-            type="text"
-            placeholder="搜索流水线名称或仓库..."
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            style={{
-              padding: '8px 12px',
-              width: '240px',
-              backgroundColor: 'var(--card-surface)',
-              color: 'var(--text-main)',
-              border: '1px solid var(--split)',
-              fontFamily: 'var(--font-mono)',
-              fontSize: '0.8125rem',
-            }}
-          />
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {/* Search filter input (by pipeline name or action name) */}
+          <div style={{ display: 'flex', alignItems: 'center' }}>
+            <input
+              type="text"
+              placeholder="搜索流水线名称或 Action 步骤..."
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              style={{
+                padding: '8px 12px',
+                width: '260px',
+                backgroundColor: 'var(--card-surface)',
+                color: 'var(--text-main)',
+                border: '1px solid var(--split)',
+                fontFamily: 'var(--font-mono)',
+                fontSize: '0.8125rem',
+              }}
+            />
+            {filter && (
+              <button
+                type="button"
+                onClick={() => setFilter('')}
+                title="清空搜索"
+                style={{
+                  padding: '8px 10px',
+                  backgroundColor: 'var(--card-surface)',
+                  color: 'var(--text-muted)',
+                  border: '1px solid var(--split)',
+                  borderLeft: 'none',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '0.75rem',
+                  cursor: 'pointer',
+                }}
+              >
+                CLEAR
+              </button>
+            )}
+          </div>
+
+          {/* Trigger Mode Filter Chips */}
+          <div style={{ display: 'flex', gap: '4px' }}>
+            {(['ALL', 'MANUAL', 'GITHUB', 'CRON'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setTriggerFilter(mode)}
+                style={{
+                  padding: '7px 10px',
+                  fontSize: '0.75rem',
+                  fontFamily: 'var(--font-mono)',
+                  fontWeight: 600,
+                  backgroundColor:
+                    triggerFilter === mode ? 'var(--primary)' : 'var(--card-surface)',
+                  color:
+                    triggerFilter === mode
+                      ? 'var(--button-primary-text)'
+                      : 'var(--text-secondary)',
+                  border: '1px solid var(--split)',
+                  cursor: 'pointer',
+                }}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
 
           <button
             type="button"
@@ -82,6 +205,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
               fontFamily: 'var(--font-mono)',
               fontWeight: 600,
               fontSize: '0.75rem',
+              cursor: 'pointer',
             }}
           >
             EVALUATE AVERAGE DURATION
@@ -98,6 +222,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
               fontFamily: 'var(--font-mono)',
               fontWeight: 600,
               fontSize: '0.75rem',
+              cursor: 'pointer',
             }}
           >
             + NEW PIPELINE
@@ -116,12 +241,15 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
             fontFamily: 'var(--font-mono)',
           }}
         >
-          未找到匹配的流水线配置。点击上方 "+ NEW PIPELINE" 快速创建。
+          {pipelines.length === 0
+            ? '未找到流水线配置。点击上方 "+ NEW PIPELINE" 快速创建。'
+            : '未找到匹配的流水线。可尝试清空搜索条件或切换触发模式过滤。'}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {filtered.map((pipeline) => {
             const m = pipeline.metrics;
+
             return (
               <div
                 key={pipeline.name}
@@ -157,6 +285,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                       >
                         {pipeline.name}
                       </span>
+
                       <span
                         style={{
                           fontSize: '0.6875rem',
@@ -174,6 +303,11 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                       >
                         {pipeline.enabled ? 'ENABLED' : 'DISABLED'}
                       </span>
+
+                      {/* Trigger Mode Badges */}
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        {renderTriggerBadges(pipeline.triggers)}
+                      </div>
 
                       {/* Average Duration Evaluation Badge */}
                       <span
@@ -198,6 +332,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                         display: 'flex',
                         flexWrap: 'wrap',
                         gap: '16px',
+                        alignItems: 'center',
                         fontSize: '0.75rem',
                         fontFamily: 'var(--font-mono)',
                         color: 'var(--text-secondary)',
@@ -207,13 +342,14 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                       <div>
                         REPOSITORY: <strong>{pipeline.repository || 'ALL (ANY)'}</strong>
                       </div>
-                      <div>
-                        TRIGGERS:{' '}
-                        <strong>{pipeline.triggers.join(', ') || 'NONE'}</strong>
-                      </div>
-                      <div>
-                        MANUAL AUTH:{' '}
-                        <strong style={{ color: pipeline.hasManualToken ? 'var(--success)' : 'var(--warning)' }}>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span>MANUAL AUTH:</span>
+                        <strong
+                          style={{
+                            color: pipeline.hasManualToken ? 'var(--success)' : 'var(--warning)',
+                          }}
+                        >
                           {pipeline.hasManualToken ? 'CONFIGURED' : 'NOT SET'}
                         </strong>
                       </div>
@@ -221,7 +357,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                   </div>
 
                   {/* Pipeline Actions: VIEW, EDIT, TRIGGER, DELETE */}
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       onClick={() => onViewPipeline(pipeline)}
@@ -233,6 +369,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                         fontFamily: 'var(--font-mono)',
                         fontSize: '0.75rem',
                         fontWeight: 600,
+                        cursor: 'pointer',
                       }}
                     >
                       VIEW (查看)
@@ -249,6 +386,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                         fontFamily: 'var(--font-mono)',
                         fontSize: '0.75rem',
                         fontWeight: 600,
+                        cursor: 'pointer',
                       }}
                     >
                       EDIT (编辑)
@@ -288,6 +426,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                         fontFamily: 'var(--font-mono)',
                         fontSize: '0.75rem',
                         fontWeight: 600,
+                        cursor: 'pointer',
                       }}
                     >
                       DELETE

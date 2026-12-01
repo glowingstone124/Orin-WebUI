@@ -28,9 +28,7 @@ export const TriggerModal: React.FC<TriggerModalProps> = ({
     if (pipeline) {
       setError(null);
       setSubmitting(false);
-      // Pre-fill default token if present in localStorage
-      const defaultToken = localStorage.getItem('orin_manual_token') || '';
-      setToken(defaultToken);
+      setToken('');
 
       if (!dialog.open) {
         dialog.showModal();
@@ -77,11 +75,6 @@ export const TriggerModal: React.FC<TriggerModalProps> = ({
         token: token.trim() || undefined,
         inputs: inputsMap,
       });
-
-      // Save token if user filled it
-      if (token.trim()) {
-        localStorage.setItem('orin_manual_token', token.trim());
-      }
 
       onSuccess(resp.jobId);
       dialogRef.current?.close();
@@ -165,14 +158,15 @@ export const TriggerModal: React.FC<TriggerModalProps> = ({
               marginBottom: '6px',
             }}
           >
-            MANUAL TOKEN (鉴权密钥)
+            MANUAL TOKEN (可选，管理会话已授权时可留空)
           </label>
           <input
             id="trigger-token"
             type="password"
+            autoComplete="off"
             value={token}
             onChange={(e) => setToken(e.target.value)}
-            placeholder="输入 manualToken"
+            placeholder="留空则使用当前管理员会话授权"
             style={{
               width: '100%',
               padding: '8px 12px',

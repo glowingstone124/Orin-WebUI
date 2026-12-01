@@ -11,15 +11,116 @@ interface JobsViewProps {
   onRefreshJobs: () => void;
 }
 
+/**
+ * Compute the duration of a job in milliseconds from startTime (createdAt) and endTime (completedAt),
+ * falling back to durationMs or current elapsed time if active.
+ */
+export function computeJobDurationMs(job: {
+  createdAt: number;
+  completedAt: number | null;
+  durationMs: number | null;
+  status: JobStatusType | string;
+}): number | null {
+  if (job.durationMs != null && job.durationMs >= 0) {
+    return job.durationMs;
+  }
+  if (job.completedAt != null && job.createdAt != null && job.completedAt >= job.createdAt) {
+    return job.completedAt - job.createdAt;
+  }
+  if ((job.status === 'RUNNING' || job.status === 'QUEUED') && job.createdAt != null) {
+    return Math.max(0, Date.now() - job.createdAt);
+  }
+  return null;
+}
+
+/**
+ * Format milliseconds into a concise industrial string (e.g., '45s', '1m 23s', '2h 14m').
+ */
+export function formatDuration(durationMs: number | null | undefined): string {
+  if (durationMs == null || durationMs < 0) return '--';
+  const totalSeconds = Math.floor(durationMs / 1000);
+  if (totalSeconds < 1) {
+    return durationMs > 0 ? '<1s' : '0s';
+  }
+  if (totalSeconds < 60) {
+    return `${totalSeconds}s`;
+  }
+  const minutes = Math.floor(totalSeconds / 60);
+  const remainingSeconds = totalSeconds % 60;
+  if (minutes < 60) {
+    return remainingSeconds > 0 ? `${minutes}m ${remainingSeconds}s` : `${minutes}m`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  return remainingMinutes > 0 ? `${hours}h ${remainingMinutes}m` : `${hours}h`;
+}
+
 export const JobsView: React.FC<JobsViewProps> = ({
   jobs,
   selectedJobId,
   onSelectJob,
   onRefreshJobs,
 }) => {
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [jobDetail, setJobDetail] = useState<JobDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [retriggeringId, setRetriggeringId] = useState<string | null>(null);
+  const [retriggerNotice, setRetriggerNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  // Live timer tick every second for active jobs so displayed duration updates live
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const hasActive = jobs.some((j) => j.status === 'RUNNING' || j.status === 'QUEUED');
+    if (!hasActive) return;
+    const interval = setInterval(() => {
+      setTick((t) => t + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [jobs]);
+
+  const handleDownload = async (jobId: string, artifact: string) => {
+    setDownloading(artifact);
+    setDownloadError(null);
+    try {
+      await api.downloadArtifact(jobId, artifact);
+    } catch (err: unknown) {
+      setDownloadError(`下载 ${artifact} 失败: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  const handleRetrigger = async (job: JobItem, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setRetriggeringId(job.id);
+    setRetriggerNotice(null);
+    try {
+      const resp = await api.triggerPipeline(job.pipelineName, {
+        inputs: job.inputs,
+      });
+      setRetriggerNotice({
+        type: 'success',
+        text: `已重新触发流水线 ${job.pipelineName}${resp.jobId ? ` (任务 ID: ${resp.jobId})` : ''}`,
+      });
+      onRefreshJobs();
+      if (resp.jobId) {
+        onSelectJob(resp.jobId);
+      }
+    } catch (err: unknown) {
+      setRetriggerNotice({
+        type: 'error',
+        text: `重新触发失败: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setRetriggeringId(null);
+    }
+  };
 
   // Auto-select first job if none selected
   useEffect(() => {
@@ -56,7 +157,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
 
     // Poll if job is active (RUNNING or QUEUED)
     const activeJob = jobs.find((j) => j.id === selectedJobId);
-    let interval: NodeJS.Timeout | null = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
     if (activeJob && (activeJob.status === 'RUNNING' || activeJob.status === 'QUEUED')) {
       interval = setInterval(fetchDetail, 2000);
     }
@@ -67,15 +168,39 @@ export const JobsView: React.FC<JobsViewProps> = ({
     };
   }, [selectedJobId, jobs]);
 
+  // Combined status and search filter (by pipeline name, branch, or trigger type)
   const filteredJobs = jobs.filter((j) => {
-    if (statusFilter === 'ALL') return true;
-    return j.status === statusFilter;
+    if (statusFilter !== 'ALL' && j.status !== statusFilter) {
+      return false;
+    }
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+
+    const matchPipeline = j.pipelineName.toLowerCase().includes(q);
+    const matchId = j.id.toLowerCase().includes(q);
+    const matchTrigger = j.trigger.toLowerCase().includes(q);
+    const matchBranch = Boolean(j.inputs?.branch && j.inputs.branch.toLowerCase().includes(q));
+    const matchInputs = Object.entries(j.inputs || {}).some(
+      ([k, v]) => k.toLowerCase().includes(q) || v.toLowerCase().includes(q)
+    );
+    const matchMessage = Boolean(j.message && j.message.toLowerCase().includes(q));
+
+    return matchPipeline || matchId || matchTrigger || matchBranch || matchInputs || matchMessage;
   });
 
   const statuses: (JobStatusType | 'ALL')[] = ['ALL', 'RUNNING', 'QUEUED', 'SUCCESS', 'FAILED'];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', height: 'calc(100vh - 120px)' }}>
+      {/* Keyframe animation for subtle industrial live pulse (zero glow, 0px radius) */}
+      <style>{`
+        @keyframes livePulse {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.25; }
+        }
+      `}</style>
+
+      {/* Top Header & Filters */}
       <div
         style={{
           display: 'flex',
@@ -96,42 +221,86 @@ export const JobsView: React.FC<JobsViewProps> = ({
           任务运行与日志 ({jobs.length})
         </h1>
 
-        <div style={{ display: 'flex', gap: '8px' }}>
-          {statuses.map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {/* Search/filter input: pipeline name, branch, or trigger type */}
+          <div style={{ display: 'flex', alignItems: 'center' }}>
+            <input
+              type="text"
+              placeholder="搜索流水线、分支、触发方式..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
               style={{
-                padding: '4px 10px',
-                fontSize: '0.75rem',
-                fontFamily: 'var(--font-mono)',
-                fontWeight: 600,
-                backgroundColor:
-                  statusFilter === st
-                    ? 'var(--primary)'
-                    : 'var(--card-surface)',
-                color:
-                  statusFilter === st
-                    ? 'var(--button-primary-text)'
-                    : 'var(--text-secondary)',
+                padding: '6px 12px',
+                width: '230px',
+                backgroundColor: 'var(--card-surface)',
+                color: 'var(--text-main)',
                 border: '1px solid var(--split)',
+                fontFamily: 'var(--font-mono)',
+                fontSize: '0.75rem',
               }}
-            >
-              {st}
-            </button>
-          ))}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                title="清空搜索"
+                style={{
+                  padding: '6px 8px',
+                  backgroundColor: 'var(--card-surface)',
+                  color: 'var(--text-muted)',
+                  border: '1px solid var(--split)',
+                  borderLeft: 'none',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '0.75rem',
+                  cursor: 'pointer',
+                }}
+              >
+                CLEAR
+              </button>
+            )}
+          </div>
+
+          {/* Status filters */}
+          <div style={{ display: 'flex', gap: '4px' }}>
+            {statuses.map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                style={{
+                  padding: '5px 10px',
+                  fontSize: '0.75rem',
+                  fontFamily: 'var(--font-mono)',
+                  fontWeight: 600,
+                  backgroundColor:
+                    statusFilter === st
+                      ? 'var(--primary)'
+                      : 'var(--card-surface)',
+                  color:
+                    statusFilter === st
+                      ? 'var(--button-primary-text)'
+                      : 'var(--text-secondary)',
+                  border: '1px solid var(--split)',
+                  cursor: 'pointer',
+                }}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={onRefreshJobs}
             style={{
-              padding: '4px 10px',
+              padding: '5px 12px',
               fontSize: '0.75rem',
               fontFamily: 'var(--font-mono)',
               fontWeight: 600,
               backgroundColor: 'var(--card-surface)',
               color: 'var(--text-main)',
               border: '1px solid var(--split)',
+              cursor: 'pointer',
             }}
           >
             REFRESH
@@ -143,7 +312,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'minmax(320px, 380px) 1fr',
+          gridTemplateColumns: 'minmax(330px, 400px) 1fr',
           gap: '16px',
           flex: 1,
           minHeight: 0,
@@ -168,9 +337,20 @@ export const JobsView: React.FC<JobsViewProps> = ({
               fontFamily: 'var(--font-mono)',
               color: 'var(--text-secondary)',
               backgroundColor: 'var(--background-secondary)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
             }}
           >
-            RUN HISTORY ({filteredJobs.length})
+            <span>
+              RUN HISTORY ({filteredJobs.length}
+              {filteredJobs.length !== jobs.length ? ` / ${jobs.length}` : ''})
+            </span>
+            {searchQuery && (
+              <span style={{ fontSize: '0.6875rem', color: 'var(--primary)', fontWeight: 600 }}>
+                FILTERED
+              </span>
+            )}
           </div>
 
           <div style={{ flex: 1, overflowY: 'auto' }}>
@@ -184,12 +364,18 @@ export const JobsView: React.FC<JobsViewProps> = ({
                   fontFamily: 'var(--font-mono)',
                 }}
               >
-                无记录
+                {jobs.length === 0 ? '无记录' : '未找到匹配的任务记录'}
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column' }}>
                 {filteredJobs.map((j) => {
                   const isSelected = j.id === selectedJobId;
+                  const isActive = j.status === 'RUNNING' || j.status === 'QUEUED';
+                  const isFinished = j.status === 'SUCCESS' || j.status === 'FAILED';
+                  const durationMs = computeJobDurationMs(j);
+                  const formattedDur = formatDuration(durationMs);
+                  const isRetriggering = retriggeringId === j.id;
+
                   return (
                     <div
                       key={j.id}
@@ -204,14 +390,18 @@ export const JobsView: React.FC<JobsViewProps> = ({
                         borderLeft: isSelected
                           ? '3px solid var(--primary)'
                           : '3px solid transparent',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px',
                       }}
                     >
+                      {/* Row 1: Pipeline Name & Status / Live Pulse Indicator */}
                       <div
                         style={{
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
-                          marginBottom: '6px',
+                          gap: '8px',
                         }}
                       >
                         <span
@@ -220,13 +410,54 @@ export const JobsView: React.FC<JobsViewProps> = ({
                             fontFamily: 'var(--font-mono)',
                             color: 'var(--title-color)',
                             fontSize: '0.875rem',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
                           }}
                         >
                           {j.pipelineName}
                         </span>
-                        <StatusBadge status={j.status} />
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                          {isActive && (
+                            <span
+                              title={j.status === 'RUNNING' ? '任务正在运行中 (LIVE)' : '任务正在排队中 (QUEUED)'}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontSize: '0.625rem',
+                                fontFamily: 'var(--font-mono)',
+                                fontWeight: 700,
+                                padding: '1px 5px',
+                                border: `1px solid ${
+                                  j.status === 'RUNNING' ? 'var(--primary)' : 'var(--warning)'
+                                }`,
+                                backgroundColor:
+                                  j.status === 'RUNNING'
+                                    ? 'color-mix(in srgb, var(--primary) 10%, transparent)'
+                                    : 'color-mix(in srgb, var(--warning) 10%, transparent)',
+                                color: j.status === 'RUNNING' ? 'var(--primary)' : 'var(--warning)',
+                                letterSpacing: '0.05em',
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: '6px',
+                                  height: '6px',
+                                  backgroundColor:
+                                    j.status === 'RUNNING' ? 'var(--primary)' : 'var(--warning)',
+                                  animation: 'livePulse 1.2s ease-in-out infinite',
+                                }}
+                              />
+                              LIVE
+                            </span>
+                          )}
+                          <StatusBadge status={j.status} />
+                        </div>
                       </div>
 
+                      {/* Row 2: Trigger Mode & Branch metadata */}
                       <div
                         style={{
                           display: 'flex',
@@ -237,10 +468,56 @@ export const JobsView: React.FC<JobsViewProps> = ({
                         }}
                       >
                         <span>
-                          {j.trigger}
-                          {j.durationMs != null && ` (${(j.durationMs / 1000).toFixed(1)}s)`}
+                          TRIGGER: <strong>{j.trigger}</strong>
+                          {j.inputs?.branch && ` @ ${j.inputs.branch}`}
                         </span>
                         <span>{new Date(j.createdAt).toLocaleTimeString()}</span>
+                      </div>
+
+                      {/* Row 3: Duration & Quick Re-trigger Button */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          fontSize: '0.75rem',
+                          fontFamily: 'var(--font-mono)',
+                          paddingTop: '2px',
+                        }}
+                      >
+                        <span style={{ color: 'var(--text-muted)' }}>
+                          DURATION:{' '}
+                          <strong
+                            style={{
+                              color: isActive ? 'var(--primary)' : 'var(--text-main)',
+                              fontWeight: 600,
+                            }}
+                          >
+                            {formattedDur}
+                          </strong>
+                        </span>
+
+                        {isFinished && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleRetrigger(j, e)}
+                            disabled={isRetriggering}
+                            title={`重新触发流水线 ${j.pipelineName}`}
+                            style={{
+                              padding: '2px 8px',
+                              fontSize: '0.6875rem',
+                              fontFamily: 'var(--font-mono)',
+                              fontWeight: 600,
+                              backgroundColor: 'var(--card-surface)',
+                              color: 'var(--primary)',
+                              border: '1px solid var(--primary)',
+                              cursor: isRetriggering ? 'progress' : 'pointer',
+                              opacity: isRetriggering ? 0.6 : 1,
+                            }}
+                          >
+                            {isRetriggering ? 'TRIGGERING...' : 'RUN AGAIN'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -278,10 +555,12 @@ export const JobsView: React.FC<JobsViewProps> = ({
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'flex-start',
+                    flexWrap: 'wrap',
+                    gap: '12px',
                   }}
                 >
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                       <span
                         style={{
                           fontSize: '1.125rem',
@@ -292,7 +571,61 @@ export const JobsView: React.FC<JobsViewProps> = ({
                       >
                         {jobDetail.pipelineName}
                       </span>
+                      {(jobDetail.status === 'RUNNING' || jobDetail.status === 'QUEUED') && (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '0.6875rem',
+                            fontFamily: 'var(--font-mono)',
+                            fontWeight: 700,
+                            padding: '2px 6px',
+                            border: `1px solid ${
+                              jobDetail.status === 'RUNNING' ? 'var(--primary)' : 'var(--warning)'
+                            }`,
+                            backgroundColor:
+                              jobDetail.status === 'RUNNING'
+                                ? 'color-mix(in srgb, var(--primary) 10%, transparent)'
+                                : 'color-mix(in srgb, var(--warning) 10%, transparent)',
+                            color: jobDetail.status === 'RUNNING' ? 'var(--primary)' : 'var(--warning)',
+                            letterSpacing: '0.05em',
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: '6px',
+                              height: '6px',
+                              backgroundColor:
+                                jobDetail.status === 'RUNNING' ? 'var(--primary)' : 'var(--warning)',
+                              animation: 'livePulse 1.2s ease-in-out infinite',
+                            }}
+                          />
+                          LIVE
+                        </span>
+                      )}
                       <StatusBadge status={jobDetail.status} />
+
+                      {/* Re-trigger button for finished jobs */}
+                      {(jobDetail.status === 'SUCCESS' || jobDetail.status === 'FAILED') && (
+                        <button
+                          type="button"
+                          onClick={() => handleRetrigger(jobDetail)}
+                          disabled={retriggeringId === jobDetail.id}
+                          style={{
+                            padding: '3px 10px',
+                            fontSize: '0.75rem',
+                            fontFamily: 'var(--font-mono)',
+                            fontWeight: 600,
+                            backgroundColor: 'var(--card-surface)',
+                            color: 'var(--primary)',
+                            border: '1px solid var(--primary)',
+                            cursor: retriggeringId === jobDetail.id ? 'progress' : 'pointer',
+                          }}
+                        >
+                          {retriggeringId === jobDetail.id ? 'TRIGGERING...' : 'RE-TRIGGER / RUN AGAIN'}
+                        </button>
+                      )}
                     </div>
                     <div
                       style={{
@@ -312,6 +645,9 @@ export const JobsView: React.FC<JobsViewProps> = ({
                       fontFamily: 'var(--font-mono)',
                       fontSize: '0.75rem',
                       color: 'var(--text-secondary)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '2px',
                     }}
                   >
                     <div>
@@ -322,8 +658,36 @@ export const JobsView: React.FC<JobsViewProps> = ({
                         COMPLETED: {new Date(jobDetail.completedAt).toLocaleString()}
                       </div>
                     )}
+                    <div>
+                      DURATION:{' '}
+                      <strong style={{ color: 'var(--title-color)' }}>
+                        {formatDuration(computeJobDurationMs(jobDetail))}
+                      </strong>
+                    </div>
                   </div>
                 </div>
+
+                {retriggerNotice && (
+                  <div
+                    role="status"
+                    style={{
+                      fontSize: '0.8125rem',
+                      fontFamily: 'var(--font-mono)',
+                      padding: '8px 12px',
+                      border: `1px solid ${
+                        retriggerNotice.type === 'success' ? 'var(--success)' : 'var(--error)'
+                      }`,
+                      backgroundColor:
+                        retriggerNotice.type === 'success'
+                          ? 'color-mix(in srgb, var(--success) 10%, transparent)'
+                          : 'color-mix(in srgb, var(--error) 10%, transparent)',
+                      color:
+                        retriggerNotice.type === 'success' ? 'var(--success)' : 'var(--error)',
+                    }}
+                  >
+                    {retriggerNotice.text}
+                  </div>
+                )}
 
                 {jobDetail.message && (
                   <div
@@ -340,6 +704,21 @@ export const JobsView: React.FC<JobsViewProps> = ({
                     }}
                   >
                     {jobDetail.message}
+                  </div>
+                )}
+
+                {downloadError && (
+                  <div
+                    role="alert"
+                    style={{
+                      fontSize: '0.8125rem',
+                      fontFamily: 'var(--font-mono)',
+                      padding: '8px 12px',
+                      border: '1px solid var(--error)',
+                      color: 'var(--error)',
+                    }}
+                  >
+                    {downloadError}
                   </div>
                 )}
 
@@ -375,23 +754,24 @@ export const JobsView: React.FC<JobsViewProps> = ({
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <span style={{ color: 'var(--text-muted)' }}>ARTIFACTS:</span>
                       {jobDetail.artifacts.map((art) => (
-                        <a
+                        <button
                           key={art}
-                          href={api.getArtifactUrl(jobDetail.id, art)}
-                          download={art}
-                          target="_blank"
-                          rel="noreferrer"
+                          type="button"
+                          onClick={() => handleDownload(jobDetail.id, art)}
+                          disabled={downloading === art}
                           style={{
                             padding: '2px 8px',
                             backgroundColor: 'var(--card-surface)',
                             border: '1px solid var(--primary)',
                             color: 'var(--primary)',
-                            textDecoration: 'none',
+                            fontFamily: 'inherit',
+                            fontSize: 'inherit',
                             fontWeight: 600,
+                            cursor: downloading === art ? 'progress' : 'pointer',
                           }}
                         >
-                          DOWNLOAD: {art}
-                        </a>
+                          {downloading === art ? `DOWNLOADING: ${art}` : `DOWNLOAD: ${art}`}
+                        </button>
                       ))}
                     </div>
                   )}

@@ -1,34 +1,121 @@
 import React, { useState } from 'react';
-import { api, getStoredEndpoint, getStoredToken, setStoredEndpoint, setStoredToken } from '../api/client';
+import { QoAuthUser } from '@quantumoriginal/login-sdk';
+import {
+  api,
+  clearInstanceToken,
+  deleteInstanceProfile,
+  getActiveInstanceId,
+  getInstanceProfiles,
+  getInstanceToken,
+  setActiveInstanceId,
+  setInstanceToken,
+  upsertInstanceProfile,
+} from '../api/client';
+import { refreshCasSessionNow, startCasLogin } from '../auth/cas';
+import { OrinInstanceProfile } from '../types/orin';
 
 interface SettingsViewProps {
+  casUser: QoAuthUser | null;
+  onCasUserUpdated: (user: QoAuthUser | null) => void;
+  onSignOutCas: () => Promise<void>;
+  onInstancesUpdated: () => void;
   onRefreshAll: () => void;
 }
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshAll }) => {
-  const [endpoint, setEndpoint] = useState(getStoredEndpoint());
-  const [token, setToken] = useState(getStoredToken());
-  const [testResult, setTestResult] = useState<{ success: boolean; msg: string } | null>(null);
-  const [testing, setTesting] = useState(false);
+const inputStyle: React.CSSProperties = {
+  width: '100%',
+  padding: '8px 12px',
+  backgroundColor: 'var(--background)',
+  color: 'var(--text-main)',
+  border: '1px solid var(--split)',
+  fontFamily: 'var(--font-mono)',
+};
 
-  const handleSave = () => {
-    setStoredEndpoint(endpoint);
-    setStoredToken(token);
-    setTestResult({ success: true, msg: '配置已保存到本地存储。' });
+const labelStyle: React.CSSProperties = {
+  display: 'block',
+  fontSize: '0.8125rem',
+  fontWeight: 600,
+  fontFamily: 'var(--font-mono)',
+  color: 'var(--title-color)',
+  marginBottom: '6px',
+};
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  casUser,
+  onCasUserUpdated,
+  onSignOutCas,
+  onInstancesUpdated,
+  onRefreshAll,
+}) => {
+  const [profiles, setProfiles] = useState<OrinInstanceProfile[]>(() => getInstanceProfiles());
+  const [activeId, setActiveId] = useState<string>(() => getActiveInstanceId());
+  const [newName, setNewName] = useState('');
+  const [newUrl, setNewUrl] = useState('');
+  const [emergencyToken, setEmergencyToken] = useState(() => getInstanceToken());
+  const [testResult, setTestResult] = useState<{ success: boolean; msg: string } | null>(null);
+  const [casFeedback, setCasFeedback] = useState<{ success: boolean; msg: string } | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [refreshingCas, setRefreshingCas] = useState(false);
+
+  const syncProfiles = () => {
+    setProfiles(getInstanceProfiles());
+    setActiveId(getActiveInstanceId());
+    setEmergencyToken(getInstanceToken());
+  };
+
+  const handleAddOrUpdateProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedUrl = newUrl.trim().replace(/\/+$/, '');
+    if (!trimmedUrl && !import.meta.env.DEV) {
+      setTestResult({
+        success: false,
+        msg: '请填写完整的 Orin HTTPS 后端地址，例如 https://orin-1.internal.qoriginal.vip',
+      });
+      return;
+    }
+    upsertInstanceProfile({ name: newName, url: trimmedUrl, activate: true });
+    setNewName('');
+    setNewUrl('');
+    syncProfiles();
+    setTestResult({ success: true, msg: '节点档案已保存并设为当前活动实例。' });
+    onInstancesUpdated();
+  };
+
+  const handleActivateProfile = (profile: OrinInstanceProfile) => {
+    setActiveInstanceId(profile.id);
+    syncProfiles();
+    setTestResult(null);
+    onInstancesUpdated();
+  };
+
+  const handleDeleteProfile = (id: string) => {
+    const target = profiles.find((p) => p.id === id);
+    if (target) {
+      clearInstanceToken(target.url);
+    }
+    deleteInstanceProfile(id);
+    syncProfiles();
+    onInstancesUpdated();
+  };
+
+  const handleSaveEmergencyToken = () => {
+    setInstanceToken(emergencyToken);
+    setTestResult({ success: true, msg: '当前实例的应急令牌已更新到本标签页会话。' });
     onRefreshAll();
   };
 
-  const handleTest = async () => {
+  const handleTestConnection = async () => {
     setTesting(true);
     setTestResult(null);
-    setStoredEndpoint(endpoint);
-    setStoredToken(token);
-
     try {
-      const status = await api.getStatus();
+      const [status, me] = await Promise.all([api.getStatus(), api.getAuthMe()]);
+      const identity =
+        me.authType === 'cas'
+          ? `CAS (${me.username || 'unknown'} / UID ${me.uid ?? '--'})`
+          : 'Instance Token';
       setTestResult({
         success: true,
-        msg: `连接成功! 目标 Orin 版本: v${status.version}, 当前队列: ${status.queue.queuedCount}/${status.queue.capacity}`,
+        msg: `连接成功! 鉴权: ${identity}, Orin v${status.version}, 队列 ${status.queue.queuedCount}/${status.queue.capacity}`,
       });
       onRefreshAll();
     } catch (err: unknown) {
@@ -41,8 +128,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshAll }) => {
     }
   };
 
+  const handleRefreshCas = async () => {
+    setRefreshingCas(true);
+    setCasFeedback(null);
+    try {
+      const refreshed = await refreshCasSessionNow();
+      onCasUserUpdated(refreshed);
+      setCasFeedback({
+        success: true,
+        msg: `CAS 会话已续期，当前账号: ${refreshed.user} (UID ${refreshed.uid ?? '--'})`,
+      });
+    } catch (err: unknown) {
+      setCasFeedback({
+        success: false,
+        msg: `CAS 续期失败: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setRefreshingCas(false);
+    }
+  };
+
   return (
-    <div style={{ maxWidth: '680px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ maxWidth: '720px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <div>
         <h1
           style={{
@@ -52,10 +159,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshAll }) => {
             fontFamily: 'var(--font-mono)',
           }}
         >
-          控制台与连接设置
+          身份认证与节点管理
         </h1>
       </div>
 
+      {/* QuantumOriginal CAS Session Card */}
       <div
         style={{
           padding: '24px',
@@ -63,91 +171,279 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshAll }) => {
           border: '1px solid var(--split)',
           display: 'flex',
           flexDirection: 'column',
-          gap: '20px',
+          gap: '16px',
         }}
       >
-        <div>
-          <label
-            htmlFor="api-endpoint"
-            style={{
-              display: 'block',
-              fontSize: '0.8125rem',
-              fontWeight: 600,
-              fontFamily: 'var(--font-mono)',
-              color: 'var(--title-color)',
-              marginBottom: '6px',
-            }}
-          >
-            ORIN API BASE URL (服务接口地址)
-          </label>
-          <input
-            id="api-endpoint"
-            type="text"
-            placeholder="例如: http://localhost:9912 (留空则使用当前相对路径代理)"
-            value={endpoint}
-            onChange={(e) => setEndpoint(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '8px 12px',
-              backgroundColor: 'var(--background)',
-              color: 'var(--text-main)',
-              border: '1px solid var(--split)',
-              fontFamily: 'var(--font-mono)',
-            }}
-          />
-          <span
-            style={{
-              fontSize: '0.75rem',
-              color: 'var(--text-secondary)',
-              marginTop: '4px',
-              display: 'block',
-              fontFamily: 'var(--font-mono)',
-            }}
-          >
-            本地开发时默认代理到 http://localhost:9912；跨域独立部署时可填写 Orin 实例的完整 URL。
-          </span>
+        <div style={{ fontSize: '0.875rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--title-color)' }}>
+          QUANTUMORIGINAL CAS SESSION
         </div>
 
-        <div>
-          <label
-            htmlFor="default-token"
+        {casUser ? (
+          <div
             style={{
-              display: 'block',
-              fontSize: '0.8125rem',
-              fontWeight: 600,
-              fontFamily: 'var(--font-mono)',
-              color: 'var(--title-color)',
-              marginBottom: '6px',
-            }}
-          >
-            DEFAULT TRIGGER TOKEN (默认鉴权密钥)
-          </label>
-          <input
-            id="default-token"
-            type="password"
-            placeholder="对应 config.toml 中的 manualToken 或 cluster.nodeToken"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '8px 12px',
-              backgroundColor: 'var(--background)',
-              color: 'var(--text-main)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              padding: '12px',
+              backgroundColor: 'var(--background-secondary)',
               border: '1px solid var(--split)',
               fontFamily: 'var(--font-mono)',
+              fontSize: '0.8125rem',
             }}
-          />
-          <span
+          >
+            <div>USER: <strong>{casUser.user}</strong></div>
+            <div>UID: <strong>{casUser.uid ?? '--'}</strong></div>
+            <div>CLIENT ID: <strong>{casUser.clientId}</strong></div>
+            <div>ACCOUNT TYPE: <strong>{casUser.accountType.toUpperCase()}</strong></div>
+          </div>
+        ) : (
+          <div style={{ fontSize: '0.8125rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+            当前未登录 QuantumOriginal CAS，正在使用应急 Instance Token 模式。
+          </div>
+        )}
+
+        {casFeedback && (
+          <div
+            role="alert"
             style={{
-              fontSize: '0.75rem',
-              color: 'var(--text-secondary)',
-              marginTop: '4px',
-              display: 'block',
+              padding: '10px 12px',
+              backgroundColor: casFeedback.success
+                ? 'color-mix(in srgb, var(--success) 10%, transparent)'
+                : 'color-mix(in srgb, var(--error) 10%, transparent)',
+              border: `1px solid ${casFeedback.success ? 'var(--success)' : 'var(--error)'}`,
+              color: casFeedback.success ? 'var(--success)' : 'var(--error)',
+              fontSize: '0.8125rem',
               fontFamily: 'var(--font-mono)',
             }}
           >
-            保存在当前浏览器本地 LocalStorage，触发流水线时自动作为 X-Orin-Token 或默认参数传递。
-          </span>
+            {casFeedback.msg}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          {casUser ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleRefreshCas()}
+                disabled={refreshingCas}
+                style={{
+                  padding: '8px 14px',
+                  backgroundColor: 'var(--button-primary-bg)',
+                  color: 'var(--button-primary-text)',
+                  border: 'none',
+                  fontFamily: 'var(--font-mono)',
+                  fontWeight: 600,
+                  fontSize: '0.75rem',
+                }}
+              >
+                {refreshingCas ? 'REFRESHING...' : 'REFRESH CAS SESSION'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void onSignOutCas()}
+                style={{
+                  padding: '8px 14px',
+                  backgroundColor: 'transparent',
+                  color: 'var(--error)',
+                  border: '1px solid var(--error)',
+                  fontFamily: 'var(--font-mono)',
+                  fontWeight: 600,
+                  fontSize: '0.75rem',
+                }}
+              >
+                SIGN OUT CAS
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => startCasLogin()}
+              style={{
+                padding: '8px 16px',
+                backgroundColor: 'var(--button-primary-bg)',
+                color: 'var(--button-primary-text)',
+                border: 'none',
+                fontFamily: 'var(--font-mono)',
+                fontWeight: 600,
+                fontSize: '0.75rem',
+              }}
+            >
+              SIGN IN WITH QUANTUMORIGINAL CAS
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Saved Orin Instances Card */}
+      <div
+        style={{
+          padding: '24px',
+          backgroundColor: 'var(--card-surface)',
+          border: '1px solid var(--split)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '18px',
+        }}
+      >
+        <div style={{ fontSize: '0.875rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--title-color)' }}>
+          ORIN INSTANCES (内网节点配置)
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {profiles.map((profile) => {
+            const isActive = profile.id === activeId;
+            return (
+              <div
+                key={profile.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  padding: '10px 14px',
+                  backgroundColor: 'var(--background-secondary)',
+                  border: `1px solid ${isActive ? 'var(--primary)' : 'var(--split)'}`,
+                  fontFamily: 'var(--font-mono)',
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--title-color)' }}>
+                    {profile.name} {isActive ? '[ACTIVE]' : ''}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+                    {profile.url || 'LOCAL DEV PROXY'}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                  {!isActive && (
+                    <button
+                      type="button"
+                      onClick={() => handleActivateProfile(profile)}
+                      style={{
+                        padding: '5px 10px',
+                        backgroundColor: 'var(--card-surface)',
+                        color: 'var(--primary)',
+                        border: '1px solid var(--primary)',
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                      }}
+                    >
+                      USE
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteProfile(profile.id)}
+                    style={{
+                      padding: '5px 10px',
+                      backgroundColor: 'transparent',
+                      color: 'var(--error)',
+                      border: '1px solid var(--split)',
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: '0.75rem',
+                    }}
+                  >
+                    REMOVE
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <form onSubmit={handleAddOrUpdateProfile} style={{ display: 'flex', flexDirection: 'column', gap: '12px', borderTop: '1px solid var(--split)', paddingTop: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '12px' }}>
+            <div>
+              <label htmlFor="new-instance-name" style={labelStyle}>NODE NAME</label>
+              <input
+                id="new-instance-name"
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Node-Main"
+                style={inputStyle}
+              />
+            </div>
+            <div>
+              <label htmlFor="new-instance-url" style={labelStyle}>DNS-01 HTTPS URL</label>
+              <input
+                id="new-instance-url"
+                type="text"
+                value={newUrl}
+                onChange={(e) => setNewUrl(e.target.value)}
+                placeholder="https://orin-1.internal.qoriginal.vip"
+                style={inputStyle}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+            <button
+              type="submit"
+              style={{
+                padding: '8px 16px',
+                backgroundColor: 'var(--button-primary-bg)',
+                color: 'var(--button-primary-text)',
+                border: 'none',
+                fontFamily: 'var(--font-mono)',
+                fontWeight: 600,
+                fontSize: '0.75rem',
+              }}
+            >
+              保存并切换节点
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleTestConnection()}
+              disabled={testing}
+              style={{
+                padding: '8px 16px',
+                backgroundColor: 'transparent',
+                color: 'var(--primary)',
+                border: '1px solid var(--primary)',
+                fontFamily: 'var(--font-mono)',
+                fontWeight: 600,
+                fontSize: '0.75rem',
+              }}
+            >
+              {testing ? '测试中...' : '测试当前节点连通性'}
+            </button>
+          </div>
+        </form>
+
+        <div style={{ borderTop: '1px solid var(--split)', paddingTop: '16px' }}>
+          <label htmlFor="instance-token-setting" style={labelStyle}>
+            EMERGENCY INSTANCE TOKEN (当前节点应急令牌，可选)
+          </label>
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <input
+              id="instance-token-setting"
+              type="password"
+              autoComplete="off"
+              placeholder="仅在未启用 CAS 或排查故障时填写，存当前标签页会话"
+              value={emergencyToken}
+              onChange={(e) => setEmergencyToken(e.target.value)}
+              style={inputStyle}
+            />
+            <button
+              type="button"
+              onClick={handleSaveEmergencyToken}
+              style={{
+                padding: '8px 14px',
+                backgroundColor: 'var(--background-secondary)',
+                color: 'var(--text-main)',
+                border: '1px solid var(--split)',
+                fontFamily: 'var(--font-mono)',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                flexShrink: 0,
+              }}
+            >
+              APPLY
+            </button>
+          </div>
         </div>
 
         {testResult && (
@@ -167,41 +463,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshAll }) => {
             {testResult.msg}
           </div>
         )}
-
-        <div style={{ display: 'flex', gap: '12px' }}>
-          <button
-            type="button"
-            onClick={handleSave}
-            style={{
-              padding: '8px 16px',
-              backgroundColor: 'var(--button-primary-bg)',
-              color: 'var(--button-primary-text)',
-              border: 'none',
-              fontFamily: 'var(--font-mono)',
-              fontWeight: 600,
-              fontSize: '0.8125rem',
-            }}
-          >
-            保存设置
-          </button>
-          <button
-            type="button"
-            onClick={handleTest}
-            disabled={testing}
-            style={{
-              padding: '8px 16px',
-              backgroundColor: 'transparent',
-              color: 'var(--primary)',
-              border: '1px solid var(--primary)',
-              fontFamily: 'var(--font-mono)',
-              fontWeight: 600,
-              fontSize: '0.8125rem',
-              cursor: testing ? 'not-allowed' : 'pointer',
-            }}
-          >
-            {testing ? '测试中...' : '测试连通性'}
-          </button>
-        </div>
       </div>
 
       <div
@@ -224,7 +485,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshAll }) => {
         <div style={{ marginTop: '4px' }}>
           - 命名源自东方 Project 角色“火焰猫 燐 (Kaenbyou Rin)”
         </div>
-        <div>- 采用 Kotlin + Ktor Netty 高性能响应式架构</div>
+        <div>- 采用 Kotlin + Ktor Netty 与 QuantumOriginal CAS 统一认证架构</div>
         <div>- 遵循 Quantum Original Strict Right-Angle 纯直角工业设计系统规范</div>
         <div style={{ marginTop: '8px', color: 'var(--text-muted)' }}>
           Copyright (c) 2026 Quantum Original & Holographic Lab.

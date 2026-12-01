@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
+import { CodeEditor } from './CodeEditor';
 import { ActionDetail, ActionSavePayload } from '../types/orin';
 
 interface ScriptEditorModalProps {
@@ -27,6 +28,9 @@ orin.log("Trigger source: $trigger, branch: $branch")
 // }
 `;
 
+const DEFAULT_KTS_MANIFEST =
+  'entry = "main.kts"\n\n[kts]\nexpose = ["pipeline", "action", "trigger", "inputs", "github", "paths"]\n';
+
 const DEFAULT_SH_TEMPLATE = `#!/bin/bash
 set -e
 
@@ -46,7 +50,6 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
   onSaved,
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const [name, setName] = useState('');
   const [entryType, setEntryType] = useState<'kts' | 'sh'>('kts');
@@ -54,10 +57,14 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
   const [scriptContent, setScriptContent] = useState('');
   const [manifestContent, setManifestContent] = useState('');
   const [activeTab, setActiveTab] = useState<'code' | 'manifest'>('code');
+  const [baseline, setBaseline] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const snapshot = JSON.stringify([name, entry, scriptContent, manifestContent]);
+  const dirty = baseline !== '' && snapshot !== baseline;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -77,6 +84,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
             setEntryType(detail.entryType === 'sh' ? 'sh' : 'kts');
             setScriptContent(detail.content);
             setManifestContent(detail.manifestContent);
+            setBaseline(JSON.stringify([detail.name, detail.entry, detail.content, detail.manifestContent]));
           })
           .catch((err: unknown) => {
             setError(err instanceof Error ? err.message : String(err));
@@ -89,7 +97,8 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
         setEntryType('kts');
         setEntry('main.kts');
         setScriptContent(DEFAULT_KTS_TEMPLATE);
-        setManifestContent('entry = "main.kts"\n\n[kts]\nexpose = ["pipeline", "action", "trigger", "inputs", "github", "paths"]\n');
+        setManifestContent(DEFAULT_KTS_MANIFEST);
+        setBaseline(JSON.stringify(['', 'main.kts', DEFAULT_KTS_TEMPLATE, DEFAULT_KTS_MANIFEST]));
       }
 
       if (!dialog.open) {
@@ -103,16 +112,17 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
   }, [isOpen, mode, scriptName]);
 
   const handleEntryTypeChange = (type: 'kts' | 'sh') => {
+    const wasDirty = dirty;
     setEntryType(type);
     const newEntry = type === 'kts' ? 'main.kts' : 'main.sh';
     setEntry(newEntry);
     if (mode === 'new') {
-      if (type === 'kts') {
-        setScriptContent(DEFAULT_KTS_TEMPLATE);
-        setManifestContent('entry = "main.kts"\n\n[kts]\nexpose = ["pipeline", "action", "trigger", "inputs", "github", "paths"]\n');
-      } else {
-        setScriptContent(DEFAULT_SH_TEMPLATE);
-        setManifestContent('entry = "main.sh"\n');
+      const template = type === 'kts' ? DEFAULT_KTS_TEMPLATE : DEFAULT_SH_TEMPLATE;
+      const manifest = type === 'kts' ? DEFAULT_KTS_MANIFEST : 'entry = "main.sh"\n';
+      setScriptContent(template);
+      setManifestContent(manifest);
+      if (!wasDirty) {
+        setBaseline(JSON.stringify([name, newEntry, template, manifest]));
       }
     }
   };
@@ -127,19 +137,15 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Tab') {
+  const requestClose = () => {
+    if (dirty && !window.confirm('有未保存的修改，确定要放弃吗？')) return;
+    onClose();
+  };
+
+  const handleFormKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
-      const target = e.currentTarget;
-      const start = target.selectionStart;
-      const end = target.selectionEnd;
-
-      const updated = scriptContent.substring(0, start) + '  ' + scriptContent.substring(end);
-      setScriptContent(updated);
-
-      requestAnimationFrame(() => {
-        target.selectionStart = target.selectionEnd = start + 2;
-      });
+      if (!submitting && !loading) e.currentTarget.requestSubmit();
     }
   };
 
@@ -171,6 +177,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
       } else {
         await api.updateAction(safeName, payload);
       }
+      setBaseline(snapshot);
       onSaved();
       dialogRef.current?.close();
       onClose();
@@ -187,6 +194,9 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
     <dialog
       ref={dialogRef}
       onClose={onClose}
+      onCancel={(e) => {
+        if (dirty && !window.confirm('有未保存的修改，确定要放弃吗？')) e.preventDefault();
+      }}
       aria-labelledby="script-editor-title"
       style={{
         border: '1px solid var(--split)',
@@ -201,7 +211,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
         overflow: 'hidden',
       }}
     >
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', height: '100%', maxHeight: '90vh' }}>
+      <form onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} style={{ display: 'flex', flexDirection: 'column', height: '100%', maxHeight: '90vh' }}>
         {/* Header */}
         <div
           style={{
@@ -241,7 +251,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="关闭对话框"
             style={{
               background: 'transparent',
@@ -466,7 +476,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
 
               {/* Code Area */}
               {activeTab === 'code' ? (
-                <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: '320px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
                   <div
                     style={{
                       display: 'flex',
@@ -482,38 +492,24 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                     }}
                   >
                     <span>{entry}</span>
-                    <span>{lineCount} LINES</span>
+                    <span>
+                      {lineCount} LINES{dirty ? ' (未保存)' : ''} | Ctrl/Cmd+S 保存
+                    </span>
                   </div>
-                  <textarea
-                    ref={textareaRef}
+                  <CodeEditor
                     value={scriptContent}
-                    onChange={(e) => setScriptContent(e.target.value)}
-                    onKeyDown={handleKeyDown}
+                    onChange={setScriptContent}
+                    language={entryType === 'sh' ? 'shell' : 'kotlin'}
+                    ariaLabel={`脚本代码 ${entry}`}
                     placeholder="// Write script code here..."
-                    spellCheck={false}
-                    style={{
-                      flex: 1,
-                      minHeight: '300px',
-                      padding: '12px',
-                      backgroundColor: 'var(--code-bg)',
-                      color: 'var(--code-text)',
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '0.875rem',
-                      lineHeight: '1.5',
-                      border: '1px solid var(--split)',
-                      resize: 'vertical',
-                      tabSize: 2,
-                      whiteSpace: 'pre',
-                      overflowX: 'auto',
-                    }}
                   />
                 </div>
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: '260px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
                   <div
                     style={{
-                      backgroundColor: 'var(--background-secondary)',
-                      color: 'var(--text-secondary)',
+                      backgroundColor: 'var(--code-bg)',
+                      color: 'var(--code-text)',
                       padding: '4px 12px',
                       fontFamily: 'var(--font-mono)',
                       fontSize: '0.75rem',
@@ -523,25 +519,13 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                   >
                     entry.toml (Action Manifest)
                   </div>
-                  <textarea
+                  <CodeEditor
                     value={manifestContent}
-                    onChange={(e) => setManifestContent(e.target.value)}
+                    onChange={setManifestContent}
+                    language="toml"
+                    ariaLabel="动作清单 entry.toml"
                     placeholder='entry = "main.kts"'
-                    spellCheck={false}
-                    style={{
-                      flex: 1,
-                      minHeight: '240px',
-                      padding: '12px',
-                      backgroundColor: 'var(--background)',
-                      color: 'var(--text-main)',
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '0.875rem',
-                      lineHeight: '1.5',
-                      border: '1px solid var(--split)',
-                      resize: 'vertical',
-                      tabSize: 2,
-                      whiteSpace: 'pre',
-                    }}
+                    height={260}
                   />
                 </div>
               )}
@@ -563,7 +547,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
         >
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             disabled={submitting}
             style={{
               padding: '8px 18px',
