@@ -89,7 +89,7 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
               border: `1px solid ${pipeline.enabled ? 'var(--success)' : 'var(--split)'}`,
             }}
           >
-            {pipeline.enabled ? 'ENABLED' : 'DISABLED'}
+            {pipeline.enabled ? '已启用' : '已停用'}
           </span>
         </div>
 
@@ -108,7 +108,7 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
             fontFamily: 'var(--font-mono)',
           }}
         >
-          [ESC]
+          关闭
         </button>
       </div>
 
@@ -131,7 +131,7 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
               letterSpacing: '0.04em',
             }}
           >
-            DURATION EVALUATION (耗时评估与执行指标)
+            运行耗时统计
           </div>
 
           <div
@@ -143,7 +143,7 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
           >
             <div>
               <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                平均耗时 (AVG)
+                平均耗时
               </div>
               <div style={{ fontSize: '1.25rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--title-color)' }}>
                 {m && m.runsCount > 0 ? `${(m.avgDurationMs / 1000).toFixed(2)}s` : '--'}
@@ -152,7 +152,7 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
 
             <div>
               <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                最快耗时 (MIN)
+                最快耗时
               </div>
               <div style={{ fontSize: '1.25rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--success)' }}>
                 {m?.minDurationMs != null ? `${(m.minDurationMs / 1000).toFixed(2)}s` : '--'}
@@ -161,7 +161,7 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
 
             <div>
               <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                最慢耗时 (MAX)
+                最慢耗时
               </div>
               <div style={{ fontSize: '1.25rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--warning)' }}>
                 {m?.maxDurationMs != null ? `${(m.maxDurationMs / 1000).toFixed(2)}s` : '--'}
@@ -170,7 +170,7 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
 
             <div>
               <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                最近耗时 (LAST)
+               最近耗时
               </div>
               <div style={{ fontSize: '1.25rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--title-color)' }}>
                 {m?.lastDurationMs != null ? `${(m.lastDurationMs / 1000).toFixed(2)}s` : '--'}
@@ -179,7 +179,7 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
 
             <div>
               <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                累计运行 (RUNS)
+                累计运行次数
               </div>
               <div style={{ fontSize: '1.25rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--title-color)' }}>
                 {m?.runsCount ?? 0}
@@ -192,28 +192,36 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.8125rem' }}>
           <div style={{ display: 'flex', borderBottom: '1px solid var(--split)', paddingBottom: '8px' }}>
             <span style={{ width: '140px', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
-              REPOSITORY:
+              仓库：
             </span>
             <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
-              {pipeline.repository || 'ALL (匹配任意)'}
+              {pipeline.repository || '全部仓库'}
             </span>
           </div>
 
           <div style={{ display: 'flex', borderBottom: '1px solid var(--split)', paddingBottom: '8px' }}>
             <span style={{ width: '140px', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
-              TRIGGERS:
+              触发方式：
             </span>
             <span style={{ fontFamily: 'var(--font-mono)' }}>
-              {pipeline.triggers.join(', ') || 'NONE'}
+              {pipeline.triggers
+                .map((trigger) => {
+                  const normalized = trigger.toUpperCase();
+                  if (normalized === 'MANUAL') return '手动';
+                  if (normalized === 'GITHUB') return 'GitHub';
+                  if (normalized === 'CRON') return '定时';
+                  return trigger;
+                })
+                .join('、') || '无触发方式'}
             </span>
           </div>
 
           <div style={{ display: 'flex', borderBottom: '1px solid var(--split)', paddingBottom: '8px' }}>
             <span style={{ width: '140px', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
-              MANUAL AUTH:
+              手动触发令牌：
             </span>
             <span style={{ fontFamily: 'var(--font-mono)', color: pipeline.hasManualToken ? 'var(--success)' : 'var(--text-muted)' }}>
-              {pipeline.hasManualToken ? 'CONFIGURED (已配置密钥)' : 'NOT CONFIGURED'}
+              {pipeline.hasManualToken ? '已配置' : '未配置'}
             </span>
           </div>
         </div>
@@ -227,10 +235,9 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
               color: 'var(--text-secondary)',
               fontWeight: 600,
               marginBottom: '8px',
-              textTransform: 'uppercase',
             }}
           >
-            Action Execution Sequence ({pipeline.actions.length} steps):
+            执行步骤（{pipeline.actions.length}）
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -275,7 +282,7 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
                         cursor: 'pointer',
                       }}
                     >
-                      EDIT SCRIPT
+                      编辑脚本
                     </button>
                   )}
                 </div>
@@ -314,7 +321,7 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
               fontWeight: 600,
             }}
           >
-            DELETE
+            删除
           </button>
 
           <div style={{ display: 'flex', gap: '10px' }}>
@@ -335,7 +342,7 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
                 fontWeight: 600,
               }}
             >
-              EDIT CONFIG
+              编辑配置
             </button>
 
             <button
@@ -357,7 +364,7 @@ export const PipelineDetailModal: React.FC<PipelineDetailModalProps> = ({
                 opacity: pipeline.enabled ? 1 : 0.5,
               }}
             >
-              TRIGGER NOW
+              立即触发
             </button>
           </div>
         </div>

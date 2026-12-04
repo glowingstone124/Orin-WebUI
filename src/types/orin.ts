@@ -27,10 +27,33 @@ export interface OrinAuthMe {
   clientId?: string;
 }
 
+export type InstanceSource = 'deployed' | 'imported' | 'manual' | 'dev';
+
 export interface OrinInstanceProfile {
   id: string;
   name: string;
   url: string;
+  source: InstanceSource;
+}
+
+export interface InstancesConfigEntry {
+  name: string;
+  url: string;
+  default?: boolean;
+}
+
+export interface InstancesConfigFile {
+  version: 1;
+  instances: InstancesConfigEntry[];
+}
+
+export interface InstanceHealth {
+  reachable: boolean;
+  latencyMs: number | null;
+  casEnabled: boolean | null;
+  allowInstanceToken: boolean | null;
+  error: string | null;
+  checkedAt: number;
 }
 
 export interface PipelineDurationMetrics {
@@ -61,6 +84,11 @@ export interface Pipeline {
   triggers: string[];
   hasManualToken: boolean;
   actions: string[];
+  autoTest?: boolean;
+  codeStats?: boolean;
+  testTool?: string;
+  testCommand?: string | null;
+  testAction?: string | null;
   metrics?: PipelineDurationMetrics;
 }
 
@@ -72,6 +100,55 @@ export interface PipelineSavePayload {
   manualToken?: string | null;
   clearManualToken?: boolean;
   actions: string[];
+  autoTest?: boolean;
+  codeStats?: boolean;
+  testTool?: string;
+  testCommand?: string | null;
+  testAction?: string | null;
+}
+
+export type TestRunStatusType = 'PASSED' | 'FAILED' | 'ERROR';
+
+export interface TestRun {
+  id: number;
+  jobId: string | null;
+  pipelineName: string;
+  repository: string;
+  ref: string | null;
+  commitSha: string;
+  status: TestRunStatusType;
+  exitCode: number | null;
+  durationMs: number;
+  command: string;
+  summary: string | null;
+  createdAt: number;
+}
+
+export interface TestRunQuery {
+  pipeline?: string;
+  repository?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface CodeStats {
+  id: number;
+  jobId: string | null;
+  pipelineName: string;
+  repository: string;
+  ref: string | null;
+  commitSha: string;
+  totalLines: number;
+  fileCount: number;
+  languageBreakdown: Record<string, number>;
+  createdAt: number;
+}
+
+export interface CodeStatsQuery {
+  pipeline?: string;
+  repository?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export type JobStatusType = 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED';
@@ -91,6 +168,20 @@ export interface JobItem {
 
 export interface JobDetail extends JobItem {
   logs: string;
+  actionRuns?: ActionRun[];
+}
+
+export interface ActionRun {
+  id: number;
+  jobId: string;
+  pipelineName: string;
+  actionName: string;
+  actionIndex: number;
+  status: 'SUCCESS' | 'FAILED' | string;
+  error: string | null;
+  startedAt: number;
+  completedAt: number;
+  durationMs: number;
 }
 
 export interface JobLogs {

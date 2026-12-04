@@ -9,7 +9,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@codemirror/legacy-modes": "^6.5.5",
+    "@fontsource/jetbrains-mono": "^5.2.6",
+    "@material/material-color-utilities": "^0.4.0",
+    "@material/web": "^2.5.0",
     "@quantumoriginal/login-sdk": "git+https://github.com/HolographicLab/QuantumOriginal-Login-SDK.git#c406d4b9366c529c26877cc152a1e1f9a7edf63b",
+    "codemirror": "^6.0.2",
+    "material-symbols": "^0.49.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

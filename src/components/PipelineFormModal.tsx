@@ -31,6 +31,11 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
   const [clearManualToken, setClearManualToken] = useState(false);
   const [actions, setActions] = useState<string[]>([]);
   const [newActionInput, setNewActionInput] = useState('');
+  const [autoTest, setAutoTest] = useState(false);
+  const [codeStats, setCodeStats] = useState(false);
+  const [testTool, setTestTool] = useState('auto');
+  const [testCommand, setTestCommand] = useState('');
+  const [testAction, setTestAction] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +56,11 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
         setManualToken('');
         setClearManualToken(false);
         setActions([...pipeline.actions]);
+        setAutoTest(Boolean(pipeline.autoTest));
+        setCodeStats(Boolean(pipeline.codeStats));
+        setTestTool(pipeline.testTool || 'auto');
+        setTestCommand(pipeline.testCommand || '');
+        setTestAction(pipeline.testAction || '');
       } else {
         setName('');
         setEnabled(true);
@@ -59,6 +69,11 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
         setManualToken('');
         setClearManualToken(false);
         setActions([]);
+        setAutoTest(false);
+        setCodeStats(false);
+        setTestTool('auto');
+        setTestCommand('');
+        setTestAction('');
       }
 
       if (!dialog.open) {
@@ -105,6 +120,15 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
       return;
     }
 
+    if (autoTest && testTool === 'custom' && !testCommand.trim()) {
+      setError('testTool 为 custom 时必须填写测试命令 (testCommand)');
+      return;
+    }
+    if (autoTest && testTool === 'action' && !testAction.trim()) {
+      setError('testTool 为 action 时必须填写测试动作名 (testAction)');
+      return;
+    }
+
     setSubmitting(true);
     const payload: PipelineSavePayload = {
       name: name.trim(),
@@ -114,6 +138,11 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
       manualToken: manualToken.trim() || null,
       clearManualToken: mode === 'edit' ? clearManualToken : undefined,
       actions,
+      autoTest,
+      codeStats,
+      testTool: autoTest ? testTool : 'auto',
+      testCommand: autoTest && testTool !== 'action' && testCommand.trim() ? testCommand.trim() : null,
+      testAction: autoTest && testTool === 'action' ? testAction.trim() : null,
     };
 
     try {
@@ -166,7 +195,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
             fontFamily: 'var(--font-mono)',
           }}
         >
-          {mode === 'new' ? '新建流水线 (NEW PIPELINE)' : `编辑流水线: ${pipeline?.name}`}
+          {mode === 'new' ? '新建流水线' : `编辑流水线：${pipeline?.name}`}
         </h2>
         <button
           type="button"
@@ -183,7 +212,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
             fontFamily: 'var(--font-mono)',
           }}
         >
-          [ESC]
+          关闭
         </button>
       </div>
 
@@ -200,7 +229,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
               marginBottom: '6px',
             }}
           >
-            PIPELINE NAME (流水线唯一标识) *
+            流水线名称 *
           </label>
           <input
             id="pipeline-name-input"
@@ -239,7 +268,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
               cursor: 'pointer',
             }}
           >
-            启用此流水线 (ENABLED)
+            启用流水线
           </label>
         </div>
 
@@ -255,7 +284,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
               marginBottom: '6px',
             }}
           >
-            REPOSITORY (绑定代码仓库名称，留空则匹配全部)
+            代码仓库（留空则匹配全部）
           </label>
           <input
             id="pipeline-repo-input"
@@ -285,7 +314,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
               marginBottom: '8px',
             }}
           >
-            TRIGGERS (允许的触发源) *
+            触发方式 *
           </span>
           <div style={{ display: 'flex', gap: '16px' }}>
             {['manual', 'github.push', 'cluster'].map((tr) => (
@@ -323,7 +352,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
               marginBottom: '6px',
             }}
           >
-            MANUAL TOKEN (手动触发密钥)
+            手动触发令牌
           </label>
           <input
             id="pipeline-token-input"
@@ -380,10 +409,13 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
               marginBottom: '6px',
             }}
           >
-            ACTION STEPS (执行动作步骤)
+            执行动作
           </span>
 
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
+          <div
+            className="pipeline-action-controls"
+            style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}
+          >
             <input
               type="text"
               list="available-actions-list"
@@ -391,7 +423,6 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
               onChange={(e) => setNewActionInput(e.target.value)}
               placeholder="选择或输入 action 动作名..."
               style={{
-                flex: 1,
                 padding: '6px 10px',
                 backgroundColor: 'var(--background)',
                 color: 'var(--text-main)',
@@ -418,7 +449,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
                 fontWeight: 600,
               }}
             >
-              + ADD STEP
+              添加步骤
             </button>
             {onEditScript && (
               <button
@@ -434,7 +465,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
                   fontWeight: 600,
                 }}
               >
-                EDIT / NEW SCRIPT
+                编辑或新建脚本
               </button>
             )}
           </div>
@@ -476,7 +507,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
                         cursor: 'pointer',
                       }}
                     >
-                      EDIT
+                      编辑
                     </button>
                   )}
                   <button
@@ -499,6 +530,200 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
           </div>
         </div>
 
+        <div>
+          <span
+            style={{
+              display: 'block',
+              fontSize: '0.75rem',
+              fontWeight: 600,
+              fontFamily: 'var(--font-mono)',
+              color: 'var(--text-secondary)',
+              marginBottom: '6px',
+            }}
+          >
+            自动测试（推送时运行）
+          </span>
+
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              fontSize: '0.8125rem',
+              fontFamily: 'var(--font-mono)',
+              cursor: 'pointer',
+              marginBottom: '10px',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={autoTest}
+              onChange={(e) => setAutoTest(e.target.checked)}
+            />
+            <span>启用自动测试 (与部署动作并行执行，互不影响)</span>
+          </label>
+
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              fontSize: '0.8125rem',
+              fontFamily: 'var(--font-mono)',
+              cursor: 'pointer',
+              marginBottom: '10px',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={codeStats}
+              onChange={(e) => setCodeStats(e.target.checked)}
+            />
+            <span>统计代码行数 (每次推送记录总行数、文件数与语言分布)</span>
+          </label>
+
+          {autoTest && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div>
+                <label
+                  htmlFor="pipeline-test-tool-input"
+                  style={{
+                    display: 'block',
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    fontFamily: 'var(--font-mono)',
+                    color: 'var(--text-secondary)',
+                    marginBottom: '6px',
+                  }}
+                >
+                  测试工具
+                </label>
+                <select
+                  id="pipeline-test-tool-input"
+                  value={testTool}
+                  onChange={(e) => setTestTool(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '8px 12px',
+                    backgroundColor: 'var(--background)',
+                    color: 'var(--text-main)',
+                    border: '1px solid var(--split)',
+                    fontFamily: 'var(--font-mono)',
+                  }}
+                >
+                  <option value="auto">auto (按仓库标记自动探测)</option>
+                  <option value="gradle">gradle</option>
+                  <option value="maven">maven</option>
+                  <option value="npm">npm</option>
+                  <option value="cargo">cargo</option>
+                  <option value="custom">custom (自定义命令)</option>
+                  <option value="action">action（Kotlin Script 动作）</option>
+                </select>
+              </div>
+
+              {testTool === 'custom' && (
+                <div>
+                  <label
+                    htmlFor="pipeline-test-command-input"
+                    style={{
+                      display: 'block',
+                      fontSize: '0.75rem',
+                      fontWeight: 600,
+                      fontFamily: 'var(--font-mono)',
+                      color: 'var(--text-secondary)',
+                      marginBottom: '6px',
+                    }}
+                  >
+                    测试命令（在仓库根目录执行）*
+                  </label>
+                  <input
+                    id="pipeline-test-command-input"
+                    type="text"
+                    value={testCommand}
+                    onChange={(e) => setTestCommand(e.target.value)}
+                    placeholder="例如: ./gradlew test --console=plain"
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      backgroundColor: 'var(--background)',
+                      color: 'var(--text-main)',
+                      border: '1px solid var(--split)',
+                      fontFamily: 'var(--font-mono)',
+                    }}
+                  />
+                </div>
+              )}
+
+              {testTool === 'action' && (
+                <div>
+                  <label
+                    htmlFor="pipeline-test-action-input"
+                    style={{
+                      display: 'block',
+                      fontSize: '0.75rem',
+                      fontWeight: 600,
+                      fontFamily: 'var(--font-mono)',
+                      color: 'var(--text-secondary)',
+                      marginBottom: '6px',
+                    }}
+                  >
+                    测试动作（使用 orin.testing 上送结果）*
+                  </label>
+                  <input
+                    id="pipeline-test-action-input"
+                    type="text"
+                    list="available-actions-list"
+                    value={testAction}
+                    onChange={(e) => setTestAction(e.target.value)}
+                    placeholder="选择或输入 action 动作名..."
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      backgroundColor: 'var(--background)',
+                      color: 'var(--text-main)',
+                      border: '1px solid var(--split)',
+                      fontFamily: 'var(--font-mono)',
+                    }}
+                  />
+                </div>
+              )}
+
+              {testTool !== 'custom' && testTool !== 'action' && (
+                <div>
+                  <label
+                    htmlFor="pipeline-test-command-override-input"
+                    style={{
+                      display: 'block',
+                      fontSize: '0.75rem',
+                      fontWeight: 600,
+                      fontFamily: 'var(--font-mono)',
+                      color: 'var(--text-secondary)',
+                      marginBottom: '6px',
+                    }}
+                  >
+                    覆盖测试命令（可选）
+                  </label>
+                  <input
+                    id="pipeline-test-command-override-input"
+                    type="text"
+                    value={testCommand}
+                    onChange={(e) => setTestCommand(e.target.value)}
+                    placeholder="留空使用工具预设命令"
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      backgroundColor: 'var(--background)',
+                      color: 'var(--text-main)',
+                      border: '1px solid var(--split)',
+                      fontFamily: 'var(--font-mono)',
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {error && (
           <div
             role="alert"
@@ -516,6 +741,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
         )}
 
         <div
+          className="pipeline-form-footer"
           style={{
             display: 'flex',
             justifyContent: 'flex-end',
@@ -540,7 +766,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
               fontWeight: 600,
             }}
           >
-            CANCEL
+            取消
           </button>
           <button
             type="submit"
@@ -556,7 +782,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
               opacity: submitting ? 0.7 : 1,
             }}
           >
-            {submitting ? 'SAVING...' : mode === 'new' ? 'CREATE PIPELINE' : 'SAVE CHANGES'}
+            {submitting ? '正在保存' : mode === 'new' ? '创建流水线' : '保存更改'}
           </button>
         </div>
       </form>

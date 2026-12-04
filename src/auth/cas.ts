@@ -27,6 +27,7 @@ export interface CasBootstrapResult {
   user: QoAuthUser | null;
   error: string | null;
   frozen: boolean;
+  retryRefreshSoon?: boolean;
 }
 
 let bootstrapPromise: Promise<CasBootstrapResult> | null = null;
@@ -122,6 +123,7 @@ async function runCasBootstrap(): Promise<CasBootstrapResult> {
         user: cachedUser,
         error: '暂时无法连接 QAPI3 刷新会话，当前沿用本地缓存凭据。',
         frozen: false,
+        retryRefreshSoon: true,
       };
     }
     return {

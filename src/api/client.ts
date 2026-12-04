@@ -1,5 +1,10 @@
 import { casClient } from '../auth/cas';
 import {
+  getActiveInstance,
+  getInstanceToken,
+  normalizeInstanceUrl,
+} from './instances';
+import {
   ActionDetail,
   ActionSavePayload,
   ActionSummary,
@@ -8,22 +13,20 @@ import {
   JobLogs,
   OrinAuthInfo,
   OrinAuthMe,
-  OrinInstanceProfile,
   OrinStatus,
   OverallDurationMetrics,
   Pipeline,
   PipelineSavePayload,
   RemoteNode,
   RemoteNodeHealth,
+  CodeStats,
+  CodeStatsQuery,
+  TestRun,
+  TestRunQuery,
   TriggerRequest,
   TriggerResponse,
 } from '../types/orin';
 
-const LEGACY_STORAGE_KEY_ENDPOINT = 'orin_api_endpoint';
-const LEGACY_STORAGE_KEY_TOKEN = 'orin_manual_token';
-const STORAGE_KEY_INSTANCES = 'orin_instance_profiles';
-const STORAGE_KEY_ACTIVE_INSTANCE = 'orin_active_instance_id';
-const STORAGE_KEY_INSTANCE_TOKENS = 'orin_instance_tokens';
 const INSTANCE_TOKEN_HEADER = 'X-Orin-Instance-Token';
 
 export const AUTH_REQUIRED_EVENT = 'orin:auth-required';
@@ -53,194 +56,7 @@ export class NoInstanceConfiguredError extends Error {
   }
 }
 
-export function normalizeEndpointUrl(url: string): string {
-  return url.trim().replace(/\/+$/, '');
-}
-
-function deriveProfileName(url: string): string {
-  if (!url) return 'Local Proxy';
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-}
-
-function generateProfileId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `inst-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-// Clear legacy plaintext manual trigger token and migrate single endpoint if present.
-function initializeInstanceStorage(): void {
-  if (typeof localStorage === 'undefined') return;
-  localStorage.removeItem(LEGACY_STORAGE_KEY_TOKEN);
-
-  const rawProfiles = localStorage.getItem(STORAGE_KEY_INSTANCES);
-  if (rawProfiles) return;
-
-  const seeded: OrinInstanceProfile[] = [];
-  const legacyEndpoint = normalizeEndpointUrl(localStorage.getItem(LEGACY_STORAGE_KEY_ENDPOINT) || '');
-  const envDefault = normalizeEndpointUrl((import.meta.env.VITE_DEFAULT_ORIN_URL as string | undefined) || '');
-
-  if (legacyEndpoint) {
-    seeded.push({
-      id: generateProfileId(),
-      name: deriveProfileName(legacyEndpoint),
-      url: legacyEndpoint,
-    });
-  } else if (envDefault) {
-    seeded.push({
-      id: generateProfileId(),
-      name: deriveProfileName(envDefault),
-      url: envDefault,
-    });
-  }
-
-  if (seeded.length > 0) {
-    localStorage.setItem(STORAGE_KEY_INSTANCES, JSON.stringify(seeded));
-    localStorage.setItem(STORAGE_KEY_ACTIVE_INSTANCE, seeded[0].id);
-  }
-}
-
-initializeInstanceStorage();
-
-export function getInstanceProfiles(): OrinInstanceProfile[] {
-  if (typeof localStorage === 'undefined') return [];
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY_INSTANCES) || '[]');
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (item): item is OrinInstanceProfile =>
-          Boolean(item) &&
-          typeof item === 'object' &&
-          typeof (item as OrinInstanceProfile).id === 'string' &&
-          typeof (item as OrinInstanceProfile).name === 'string' &&
-          typeof (item as OrinInstanceProfile).url === 'string'
-      )
-      .map((item) => ({
-        id: item.id,
-        name: item.name.trim() || deriveProfileName(item.url),
-        url: normalizeEndpointUrl(item.url),
-      }));
-  } catch {
-    return [];
-  }
-}
-
-function writeInstanceProfiles(profiles: OrinInstanceProfile[]): void {
-  localStorage.setItem(STORAGE_KEY_INSTANCES, JSON.stringify(profiles));
-}
-
-export function getActiveInstanceId(): string {
-  return localStorage.getItem(STORAGE_KEY_ACTIVE_INSTANCE) || '';
-}
-
-export function setActiveInstanceId(id: string): void {
-  if (id) {
-    localStorage.setItem(STORAGE_KEY_ACTIVE_INSTANCE, id);
-  } else {
-    localStorage.removeItem(STORAGE_KEY_ACTIVE_INSTANCE);
-  }
-}
-
-export function getActiveInstance(): OrinInstanceProfile | null {
-  const profiles = getInstanceProfiles();
-  if (profiles.length === 0) return null;
-  const activeId = getActiveInstanceId();
-  return profiles.find((p) => p.id === activeId) || profiles[0];
-}
-
-export function upsertInstanceProfile(input: {
-  id?: string;
-  name: string;
-  url: string;
-  activate?: boolean;
-}): OrinInstanceProfile {
-  const normalizedUrl = normalizeEndpointUrl(input.url);
-  const name = input.name.trim() || deriveProfileName(normalizedUrl);
-  const profiles = getInstanceProfiles();
-
-  let saved: OrinInstanceProfile;
-  const existingById = input.id ? profiles.find((p) => p.id === input.id) : undefined;
-  const existingByUrl = !existingById
-    ? profiles.find((p) => p.url.toLowerCase() === normalizedUrl.toLowerCase())
-    : undefined;
-  const target = existingById || existingByUrl;
-
-  if (target) {
-    saved = { id: target.id, name, url: normalizedUrl };
-    writeInstanceProfiles(profiles.map((p) => (p.id === target.id ? saved : p)));
-  } else {
-    saved = { id: generateProfileId(), name, url: normalizedUrl };
-    writeInstanceProfiles([...profiles, saved]);
-  }
-
-  if (input.activate !== false || profiles.length === 0) {
-    setActiveInstanceId(saved.id);
-  }
-  return saved;
-}
-
-export function deleteInstanceProfile(id: string): OrinInstanceProfile[] {
-  const remaining = getInstanceProfiles().filter((p) => p.id !== id);
-  writeInstanceProfiles(remaining);
-  if (getActiveInstanceId() === id) {
-    setActiveInstanceId(remaining[0]?.id || '');
-  }
-  return remaining;
-}
-
-export function getStoredEndpoint(): string {
-  return getActiveInstance()?.url || '';
-}
-
-function instanceKey(endpointOverride?: string): string {
-  const resolved = normalizeEndpointUrl(endpointOverride ?? getStoredEndpoint());
-  return resolved || '__dev_proxy__';
-}
-
-function readInstanceTokens(): Record<string, string> {
-  try {
-    const parsed: unknown = JSON.parse(sessionStorage.getItem(STORAGE_KEY_INSTANCE_TOKENS) || '{}');
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
-}
-
-export function getInstanceToken(endpointOverride?: string): string {
-  return readInstanceTokens()[instanceKey(endpointOverride)] || '';
-}
-
-export function setInstanceToken(token: string, endpointOverride?: string): void {
-  const tokens = readInstanceTokens();
-  const trimmed = token.trim();
-  const key = instanceKey(endpointOverride);
-  if (trimmed) {
-    tokens[key] = trimmed;
-  } else {
-    delete tokens[key];
-  }
-  sessionStorage.setItem(STORAGE_KEY_INSTANCE_TOKENS, JSON.stringify(tokens));
-}
-
-export function clearInstanceToken(endpointOverride?: string): void {
-  setInstanceToken('', endpointOverride);
-}
-
-export function clearAllInstanceTokens(): void {
-  sessionStorage.removeItem(STORAGE_KEY_INSTANCE_TOKENS);
-}
-
-async function buildHeaders(
-  initial?: HeadersInit,
-  hasBody = false,
-  endpointOverride?: string
-): Promise<Headers> {
+async function buildHeaders(initial?: HeadersInit, hasBody = false): Promise<Headers> {
   const headers = new Headers(initial || {});
   if (!headers.has('Content-Type') && hasBody) {
     headers.set('Content-Type', 'application/json');
@@ -249,7 +65,7 @@ async function buildHeaders(
   if (casToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${casToken}`);
   }
-  const instanceToken = getInstanceToken(endpointOverride);
+  const instanceToken = getInstanceToken();
   if (instanceToken) {
     headers.set(INSTANCE_TOKEN_HEADER, instanceToken);
   }
@@ -289,15 +105,19 @@ function resolveRequestBaseUrl(): string {
   if (!active) {
     throw new NoInstanceConfiguredError();
   }
-  if (!active.url && !import.meta.env.DEV) {
-    throw new NoInstanceConfiguredError('独立前端模式下必须填写完整的 Orin 实例 HTTPS URL');
+  if (active.source === 'dev') {
+    if (!import.meta.env.DEV) {
+      throw new NoInstanceConfiguredError('独立前端模式下必须填写完整的 Orin 实例 HTTPS URL');
+    }
+    // Dev profile means "use the Vite dev proxy", so requests stay relative.
+    return '';
   }
   return active.url;
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const baseUrl = resolveRequestBaseUrl();
-  const headers = await buildHeaders(options.headers, Boolean(options.body), baseUrl);
+  const headers = await buildHeaders(options.headers, Boolean(options.body));
   const response = await fetch(`${baseUrl}${path}`, {
     ...options,
     headers,
@@ -312,7 +132,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 export const api = {
   getAuthInfo: async (endpointUrl: string): Promise<OrinAuthInfo> => {
-    const base = normalizeEndpointUrl(endpointUrl);
+    const base = normalizeInstanceUrl(endpointUrl);
     if (!base && !import.meta.env.DEV) {
       throw new NoInstanceConfiguredError('请输入完整的 Orin 实例 URL');
     }
@@ -358,6 +178,26 @@ export const api = {
     }),
   getDurationMetrics: (): Promise<OverallDurationMetrics> =>
     request<OverallDurationMetrics>('/api/metrics/evaluate'),
+  getTestRuns: (query: TestRunQuery = {}): Promise<TestRun[]> => {
+    const params = new URLSearchParams();
+    if (query.pipeline) params.set('pipeline', query.pipeline);
+    if (query.repository) params.set('repository', query.repository);
+    if (query.limit) params.set('limit', String(query.limit));
+    if (query.offset) params.set('offset', String(query.offset));
+    const queryString = params.toString();
+    return request<TestRun[]>(`/api/tests${queryString ? `?${queryString}` : ''}`);
+  },
+  getTestRun: (id: number): Promise<TestRun> => request<TestRun>(`/api/tests/${id}`),
+  getCodeStats: (query: CodeStatsQuery = {}): Promise<CodeStats[]> => {
+    const params = new URLSearchParams();
+    if (query.pipeline) params.set('pipeline', query.pipeline);
+    if (query.repository) params.set('repository', query.repository);
+    if (query.limit) params.set('limit', String(query.limit));
+    if (query.offset) params.set('offset', String(query.offset));
+    const queryString = params.toString();
+    return request<CodeStats[]>(`/api/code-stats${queryString ? `?${queryString}` : ''}`);
+  },
+  getCodeStat: (id: number): Promise<CodeStats> => request<CodeStats>(`/api/code-stats/${id}`),
   getAvailableActions: (): Promise<string[]> => request<string[]>('/api/actions'),
   getActionSummaries: (): Promise<ActionSummary[]> =>
     request<ActionSummary[]>('/api/actions?details=true'),
@@ -380,7 +220,7 @@ export const api = {
   downloadArtifact: async (jobId: string, artifactName: string): Promise<void> => {
     const baseUrl = resolveRequestBaseUrl();
     const url = `${baseUrl}/api/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(artifactName)}`;
-    const response = await fetch(url, { headers: await buildHeaders(undefined, false, baseUrl) });
+    const response = await fetch(url, { headers: await buildHeaders() });
     if (!response.ok) {
       return failFromResponse(response);
     }

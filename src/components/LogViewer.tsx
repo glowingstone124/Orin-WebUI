@@ -20,7 +20,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
   logs,
   loading = false,
   onRefresh,
-  title = 'TERMINAL OUTPUT',
+  title = '任务日志',
   onClear,
 }) => {
   // View states
@@ -146,7 +146,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  // Filtered lines if "ONLY MATCHES" mode is active
+  // Filter lines when the matching-lines option is enabled.
   const displayedLines = useMemo(() => {
     if (!filterOnlyMatches || !searchQuery.trim()) {
       return parsedLines;
@@ -177,12 +177,12 @@ export const LogViewer: React.FC<LogViewerProps> = ({
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.45 : 1,
     lineHeight: 1.2,
-    textTransform: 'uppercase',
     userSelect: 'none',
   });
 
   return (
     <div
+      className="orin-log-viewer"
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -220,8 +220,8 @@ export const LogViewer: React.FC<LogViewerProps> = ({
             {title}
           </span>
           <span style={{ color: 'var(--text-muted)' }}>
-            ({displayedLines.length}
-            {displayedLines.length !== parsedLines.length ? `/${parsedLines.length}` : ''} LINES)
+            （{displayedLines.length}
+            {displayedLines.length !== parsedLines.length ? ` / ${parsedLines.length}` : ''} 行）
           </span>
         </div>
 
@@ -234,7 +234,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
             style={getButtonStyle(copied, !effectiveLogs)}
             title="Copy clean logs to clipboard"
           >
-            {copied ? 'COPIED' : 'COPY'}
+            {copied ? '已复制' : '复制日志'}
           </button>
 
           <button
@@ -244,7 +244,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
             style={getButtonStyle(false, !effectiveLogs)}
             title="Download log as .txt"
           >
-            DOWNLOAD
+            下载日志
           </button>
 
           <button
@@ -254,7 +254,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
             style={getButtonStyle(false, !effectiveLogs && !isCleared)}
             title="Clear terminal log buffer"
           >
-            CLEAR
+            清空日志
           </button>
 
           {onRefresh && (
@@ -267,9 +267,9 @@ export const LogViewer: React.FC<LogViewerProps> = ({
                 color: 'var(--primary-light)',
                 borderColor: 'var(--primary-light)',
               }}
-              title="Refresh logs from server"
+              title="从服务器刷新日志"
             >
-              {loading ? 'REFRESHING...' : 'REFRESH'}
+              {loading ? '正在刷新' : '刷新日志'}
             </button>
           )}
         </div>
@@ -294,7 +294,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
           <input
             ref={searchInputRef}
             type="text"
-            placeholder="Search logs... (Enter: Next, Shift+Enter: Prev)"
+            placeholder="搜索日志（Enter 下一条，Shift+Enter 上一条）"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -338,7 +338,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
                 whiteSpace: 'nowrap',
               }}
             >
-              {totalMatches > 0 ? `${currentMatchIndex + 1}/${totalMatches}` : '0/0 MATCHES'}
+              {totalMatches > 0 ? `${currentMatchIndex + 1}/${totalMatches}` : '0 条匹配'}
             </span>
           )}
 
@@ -348,9 +348,9 @@ export const LogViewer: React.FC<LogViewerProps> = ({
             onClick={handlePrevMatch}
             disabled={totalMatches === 0}
             style={getButtonStyle(false, totalMatches === 0)}
-            title="Previous match (Shift+Enter)"
+            title="上一条匹配 (Shift+Enter)"
           >
-            PREV
+            上一条
           </button>
 
           <button
@@ -358,9 +358,9 @@ export const LogViewer: React.FC<LogViewerProps> = ({
             onClick={handleNextMatch}
             disabled={totalMatches === 0}
             style={getButtonStyle(false, totalMatches === 0)}
-            title="Next match (Enter)"
+            title="下一条匹配 (Enter)"
           >
-            NEXT
+            下一条
           </button>
 
           {/* Filter Mode Toggle */}
@@ -371,7 +371,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
               style={getButtonStyle(filterOnlyMatches)}
               title="Show only lines with matches"
             >
-              ONLY MATCHES
+              仅显示匹配
             </button>
           )}
 
@@ -384,9 +384,9 @@ export const LogViewer: React.FC<LogViewerProps> = ({
                 ...getButtonStyle(false),
                 color: 'var(--text-muted)',
               }}
-              title="Clear search"
+              title="清除搜索"
             >
-              RESET
+              重置
             </button>
           )}
         </div>
@@ -399,7 +399,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
             style={getButtonStyle(showLineNumbers)}
             title="Toggle line numbers gutter"
           >
-            # LINES
+            行号
           </button>
 
           <button
@@ -408,7 +408,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
             style={getButtonStyle(wordWrap)}
             title="Toggle word wrapping"
           >
-            WRAP
+            自动换行
           </button>
 
           <label
@@ -427,7 +427,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
                 ? 'color-mix(in srgb, var(--primary) 20%, transparent)'
                 : 'transparent',
             }}
-            title="Automatically scroll to latest logs"
+            title="自动滚动到最新日志"
           >
             <input
               type="checkbox"
@@ -435,7 +435,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
               onChange={(e) => setAutoScroll(e.target.checked)}
               style={{ margin: 0, cursor: 'pointer', accentColor: 'var(--primary)' }}
             />
-            <span>AUTO-SCROLL</span>
+            <span>自动滚动</span>
           </label>
         </div>
       </div>
@@ -456,7 +456,7 @@ export const LogViewer: React.FC<LogViewerProps> = ({
         {isCleared ? (
           <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
             <div style={{ marginBottom: '8px', fontWeight: 600, letterSpacing: '0.05em' }}>
-              TERMINAL BUFFER CLEARED
+              日志缓冲区已清空
             </div>
             <button
               type="button"
@@ -467,14 +467,14 @@ export const LogViewer: React.FC<LogViewerProps> = ({
                 borderColor: 'var(--primary-light)',
               }}
             >
-              RESTORE BUFFER
+              恢复日志
             </button>
           </div>
         ) : displayedLines.length === 0 ? (
           <div style={{ color: 'var(--text-muted)', padding: '12px 0' }}>
             {searchQuery.trim()
-              ? 'No lines match current search query.'
-              : 'No logs captured yet.'}
+              ? '没有匹配当前搜索条件的日志。'
+              : '暂无日志记录。'}
           </div>
         ) : (
           displayedLines.map((line) => {

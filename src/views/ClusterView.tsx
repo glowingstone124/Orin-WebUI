@@ -30,7 +30,7 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div className="orin-page orin-page--cluster" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h1
@@ -61,7 +61,7 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
               opacity: nodes.length === 0 ? 0.6 : 1,
             }}
           >
-            {probing ? 'PROBING...' : 'PROBE ALL NODES'}
+            {probing ? '正在探测' : '探测全部节点'}
           </button>
           <button
             type="button"
@@ -76,7 +76,7 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
               fontWeight: 600,
             }}
           >
-            REFRESH NODES
+            刷新节点
           </button>
         </div>
       </div>
@@ -114,7 +114,7 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
             marginBottom: '12px',
           }}
         >
-          集群拓扑结构 (CLUSTER TOPOLOGY)
+          集群拓扑
         </div>
 
         <div
@@ -137,10 +137,10 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
             }}
           >
             <div style={{ fontSize: '0.75rem', color: 'var(--primary)', fontWeight: 700 }}>
-              [PRIMARY HOST]
+              主节点
             </div>
             <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--title-color)' }}>
-              Active Orin Instance
+              当前 Orin 实例
             </div>
           </div>
 
@@ -171,7 +171,7 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
                   }}
                 >
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                    REMOTE WORKER
+                    远程工作节点
                   </div>
                   <div style={{ fontSize: '0.875rem', fontWeight: 600 }}>{node.name}</div>
                 </div>
@@ -238,7 +238,12 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
                             : 'var(--error)',
                       }}
                     >
-                      {ping.status} {ping.latencyMs != null ? `(${ping.latencyMs}ms)` : ''}
+                      {ping.status === 'ONLINE'
+                        ? '在线'
+                        : ping.status === 'OFFLINE'
+                          ? '离线'
+                          : '状态未知'}{' '}
+                      {ping.latencyMs != null ? `(${ping.latencyMs} ms)` : ''}
                     </span>
                   )}
                 </div>
@@ -251,7 +256,7 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
                     wordBreak: 'break-all',
                   }}
                 >
-                  URL: {node.url}
+                  地址：{node.url}
                 </div>
 
                 <div
@@ -262,7 +267,7 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
                     marginTop: '6px',
                   }}
                 >
-                  TOKEN: {node.hasToken ? 'CONFIGURED' : 'NONE'}
+                  访问令牌：{node.hasToken ? '已配置' : '未配置'}
                 </div>
 
                 {ping?.error && (
@@ -303,7 +308,7 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ nodes, onRefresh }) =>
                     cursor: probing ? 'not-allowed' : 'pointer',
                   }}
                 >
-                  {probing ? 'PROBING...' : 'TEST VIA PRIMARY'}
+                  {probing ? '正在探测' : '通过主节点测试'}
                 </button>
               </div>
             </div>

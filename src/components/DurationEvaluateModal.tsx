@@ -71,20 +71,8 @@ export const DurationEvaluateModal: React.FC<DurationEvaluateModalProps> = ({
               fontFamily: 'var(--font-mono)',
             }}
           >
-            流水线平均耗时评估与性能分析
+            平均耗时分析
           </h2>
-          <span
-            style={{
-              fontSize: '0.6875rem',
-              fontFamily: 'var(--font-mono)',
-              padding: '2px 6px',
-              backgroundColor: 'color-mix(in srgb, var(--primary) 12%, transparent)',
-              color: 'var(--primary)',
-              border: '1px solid var(--primary)',
-            }}
-          >
-            PERFORMANCE EVALUATION
-          </span>
         </div>
 
         <button
@@ -102,7 +90,7 @@ export const DurationEvaluateModal: React.FC<DurationEvaluateModalProps> = ({
             fontFamily: 'var(--font-mono)',
           }}
         >
-          [ESC]
+          关闭
         </button>
       </div>
 
@@ -129,7 +117,7 @@ export const DurationEvaluateModal: React.FC<DurationEvaluateModalProps> = ({
 
           <div>
             <div style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
-              全量最快执行 (MIN)
+              全量最快执行
             </div>
             <div style={{ fontSize: '1.5rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--success)' }}>
               {metrics?.minDurationMs != null ? `${(metrics.minDurationMs / 1000).toFixed(2)}s` : '--'}
@@ -138,7 +126,7 @@ export const DurationEvaluateModal: React.FC<DurationEvaluateModalProps> = ({
 
           <div>
             <div style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
-              全量最慢执行 (MAX)
+              全量最慢执行
             </div>
             <div style={{ fontSize: '1.5rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--warning)' }}>
               {metrics?.maxDurationMs != null ? `${(metrics.maxDurationMs / 1000).toFixed(2)}s` : '--'}
@@ -164,10 +152,9 @@ export const DurationEvaluateModal: React.FC<DurationEvaluateModalProps> = ({
               color: 'var(--text-secondary)',
               fontWeight: 600,
               marginBottom: '10px',
-              textTransform: 'uppercase',
             }}
           >
-            各流水线平均耗时评估对比 (PIPELINE DURATION BREAKDOWN)
+            各流水线耗时对比
           </div>
 
           {pipelinesMetrics.length === 0 ? (
@@ -199,12 +186,12 @@ export const DurationEvaluateModal: React.FC<DurationEvaluateModalProps> = ({
                     fontFamily: 'var(--font-mono)',
                   }}
                 >
-                  <th style={{ padding: '8px 12px' }}>PIPELINE</th>
-                  <th style={{ padding: '8px 12px' }}>RUNS</th>
-                  <th style={{ padding: '8px 12px' }}>SUCCESS RATE</th>
-                  <th style={{ padding: '8px 12px' }}>AVG DURATION</th>
-                  <th style={{ padding: '8px 12px' }}>MIN / MAX</th>
-                  <th style={{ padding: '8px 12px', width: '120px' }}>LATENCY BAR</th>
+                  <th style={{ padding: '8px 12px' }}>流水线</th>
+                  <th style={{ padding: '8px 12px' }}>运行次数</th>
+                  <th style={{ padding: '8px 12px' }}>成功率</th>
+                  <th style={{ padding: '8px 12px' }}>平均耗时</th>
+                  <th style={{ padding: '8px 12px' }}>最短 / 最长</th>
+                  <th style={{ padding: '8px 12px', width: '120px' }}>耗时比例</th>
                 </tr>
               </thead>
               <tbody>
@@ -280,7 +267,7 @@ export const DurationEvaluateModal: React.FC<DurationEvaluateModalProps> = ({
               fontWeight: 600,
             }}
           >
-            REFRESH METRICS
+            刷新统计
           </button>
 
           <button
@@ -299,7 +286,7 @@ export const DurationEvaluateModal: React.FC<DurationEvaluateModalProps> = ({
               fontWeight: 600,
             }}
           >
-            CLOSE
+            关闭
           </button>
         </div>
       </div>

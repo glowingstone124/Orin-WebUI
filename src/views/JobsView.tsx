@@ -12,8 +12,7 @@ interface JobsViewProps {
 }
 
 /**
- * Compute the duration of a job in milliseconds from startTime (createdAt) and endTime (completedAt),
- * falling back to durationMs or current elapsed time if active.
+ * Compute elapsed job time from its timestamps, duration, or active status.
  */
 export function computeJobDurationMs(job: {
   createdAt: number;
@@ -34,7 +33,7 @@ export function computeJobDurationMs(job: {
 }
 
 /**
- * Format milliseconds into a concise industrial string (e.g., '45s', '1m 23s', '2h 14m').
+ * Format a job duration for compact status and history views.
  */
 export function formatDuration(durationMs: number | null | undefined): string {
   if (durationMs == null || durationMs < 0) return '--';
@@ -189,9 +188,16 @@ export const JobsView: React.FC<JobsViewProps> = ({
   });
 
   const statuses: (JobStatusType | 'ALL')[] = ['ALL', 'RUNNING', 'QUEUED', 'SUCCESS', 'FAILED'];
+  const statusLabels: Record<JobStatusType | 'ALL', string> = {
+    ALL: '全部',
+    RUNNING: '运行中',
+    QUEUED: '排队中',
+    SUCCESS: '成功',
+    FAILED: '失败',
+  };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', height: 'calc(100vh - 120px)' }}>
+    <div className="orin-page orin-page--jobs" style={{ display: 'flex', flexDirection: 'column', gap: '20px', height: 'calc(100vh - 120px)' }}>
       {/* Keyframe animation for subtle industrial live pulse (zero glow, 0px radius) */}
       <style>{`
         @keyframes livePulse {
@@ -255,7 +261,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                   cursor: 'pointer',
                 }}
               >
-                CLEAR
+                清空
               </button>
             )}
           </div>
@@ -284,7 +290,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                   cursor: 'pointer',
                 }}
               >
-                {st}
+                {statusLabels[st]}
               </button>
             ))}
           </div>
@@ -303,7 +309,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
               cursor: 'pointer',
             }}
           >
-            REFRESH
+            刷新
           </button>
         </div>
       </div>
@@ -343,12 +349,12 @@ export const JobsView: React.FC<JobsViewProps> = ({
             }}
           >
             <span>
-              RUN HISTORY ({filteredJobs.length}
-              {filteredJobs.length !== jobs.length ? ` / ${jobs.length}` : ''})
+              任务记录（{filteredJobs.length}
+              {filteredJobs.length !== jobs.length ? ` / ${jobs.length}` : ''}）
             </span>
             {searchQuery && (
               <span style={{ fontSize: '0.6875rem', color: 'var(--primary)', fontWeight: 600 }}>
-                FILTERED
+                已筛选
               </span>
             )}
           </div>
@@ -421,7 +427,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                           {isActive && (
                             <span
-                              title={j.status === 'RUNNING' ? '任务正在运行中 (LIVE)' : '任务正在排队中 (QUEUED)'}
+                              title={j.status === 'RUNNING' ? '任务正在运行' : '任务正在排队'}
                               style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
@@ -450,7 +456,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                                   animation: 'livePulse 1.2s ease-in-out infinite',
                                 }}
                               />
-                              LIVE
+                              {j.status === 'RUNNING' ? '执行中' : '排队中'}
                             </span>
                           )}
                           <StatusBadge status={j.status} />
@@ -468,8 +474,8 @@ export const JobsView: React.FC<JobsViewProps> = ({
                         }}
                       >
                         <span>
-                          TRIGGER: <strong>{j.trigger}</strong>
-                          {j.inputs?.branch && ` @ ${j.inputs.branch}`}
+                          触发：<strong>{j.trigger === 'MANUAL' ? '手动' : j.trigger === 'GITHUB' ? 'GitHub' : j.trigger}</strong>
+                          {j.inputs?.branch && ` / 分支 ${j.inputs.branch}`}
                         </span>
                         <span>{new Date(j.createdAt).toLocaleTimeString()}</span>
                       </div>
@@ -486,7 +492,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                         }}
                       >
                         <span style={{ color: 'var(--text-muted)' }}>
-                          DURATION:{' '}
+                          耗时：{' '}
                           <strong
                             style={{
                               color: isActive ? 'var(--primary)' : 'var(--text-main)',
@@ -515,7 +521,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                               opacity: isRetriggering ? 0.6 : 1,
                             }}
                           >
-                            {isRetriggering ? 'TRIGGERING...' : 'RUN AGAIN'}
+                            {isRetriggering ? '正在触发' : '再次运行'}
                           </button>
                         )}
                       </div>
@@ -601,7 +607,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                               animation: 'livePulse 1.2s ease-in-out infinite',
                             }}
                           />
-                          LIVE
+                          {jobDetail.status === 'RUNNING' ? '执行中' : '排队中'}
                         </span>
                       )}
                       <StatusBadge status={jobDetail.status} />
@@ -623,7 +629,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                             cursor: retriggeringId === jobDetail.id ? 'progress' : 'pointer',
                           }}
                         >
-                          {retriggeringId === jobDetail.id ? 'TRIGGERING...' : 'RE-TRIGGER / RUN AGAIN'}
+                          {retriggeringId === jobDetail.id ? '正在触发' : '再次运行'}
                         </button>
                       )}
                     </div>
@@ -635,7 +641,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                         marginTop: '4px',
                       }}
                     >
-                      JOB ID: {jobDetail.id}
+                      任务 ID：{jobDetail.id}
                     </div>
                   </div>
 
@@ -651,15 +657,15 @@ export const JobsView: React.FC<JobsViewProps> = ({
                     }}
                   >
                     <div>
-                      STARTED: {new Date(jobDetail.createdAt).toLocaleString()}
+                      开始时间：{new Date(jobDetail.createdAt).toLocaleString()}
                     </div>
                     {jobDetail.completedAt && (
                       <div>
-                        COMPLETED: {new Date(jobDetail.completedAt).toLocaleString()}
+                        完成时间：{new Date(jobDetail.completedAt).toLocaleString()}
                       </div>
                     )}
                     <div>
-                      DURATION:{' '}
+                      耗时：{' '}
                       <strong style={{ color: 'var(--title-color)' }}>
                         {formatDuration(computeJobDurationMs(jobDetail))}
                       </strong>
@@ -722,6 +728,92 @@ export const JobsView: React.FC<JobsViewProps> = ({
                   </div>
                 )}
 
+                {/* Per-action node-style analysis (borrowed from cluster node health cards) */}
+                {jobDetail.actionRuns && jobDetail.actionRuns.length > 0 && (
+                  <div>
+                    <div
+                      style={{
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        fontFamily: 'var(--font-mono)',
+                        color: 'var(--text-secondary)',
+                        marginBottom: '8px',
+                      }}
+                    >
+                      执行步骤
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                      {jobDetail.actionRuns.map((run) => (
+                        <div
+                          key={`${run.actionIndex}-${run.id}`}
+                          style={{
+                            padding: '10px 14px',
+                            backgroundColor: 'var(--card-surface)',
+                            border: '1px solid var(--split)',
+                            fontFamily: 'var(--font-mono)',
+                            minWidth: '220px',
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '10px',
+                              marginBottom: '6px',
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: '0.8125rem',
+                                fontWeight: 600,
+                                color: 'var(--title-color)',
+                              }}
+                            >
+                              #{run.actionIndex + 1} {run.actionName}
+                            </span>
+                            <StatusBadge status={run.status} />
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '0.75rem',
+                              color: 'var(--text-secondary)',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                            }}
+                          >
+                            <span>
+                              {new Date(run.startedAt).toLocaleTimeString()} →{' '}
+                              {new Date(run.completedAt).toLocaleTimeString()}
+                            </span>
+                            <span
+                              style={{
+                                color: run.status === 'FAILED' ? 'var(--error)' : 'var(--primary)',
+                                fontWeight: 600,
+                              }}
+                            >
+                              {formatDuration(run.durationMs)}
+                            </span>
+                          </div>
+                          {run.error && (
+                            <div
+                              style={{
+                                marginTop: '6px',
+                                fontSize: '0.75rem',
+                                color: 'var(--error)',
+                                wordBreak: 'break-word',
+                              }}
+                            >
+                              {run.error}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Inputs & Artifacts Row */}
                 <div
                   style={{
@@ -734,7 +826,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                 >
                   {Object.keys(jobDetail.inputs).length > 0 && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>INPUTS:</span>
+                      <span style={{ color: 'var(--text-muted)' }}>输入：</span>
                       {Object.entries(jobDetail.inputs).map(([k, v]) => (
                         <span
                           key={k}
@@ -752,7 +844,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
 
                   {jobDetail.artifacts.length > 0 && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>ARTIFACTS:</span>
+                      <span style={{ color: 'var(--text-muted)' }}>构建产物：</span>
                       {jobDetail.artifacts.map((art) => (
                         <button
                           key={art}
@@ -770,7 +862,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                             cursor: downloading === art ? 'progress' : 'pointer',
                           }}
                         >
-                          {downloading === art ? `DOWNLOADING: ${art}` : `DOWNLOAD: ${art}`}
+                          {downloading === art ? `正在下载：${art}` : `下载：${art}`}
                         </button>
                       ))}
                     </div>

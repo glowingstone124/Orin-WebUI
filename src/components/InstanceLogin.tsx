@@ -1,15 +1,8 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { QoAuthUser } from '@quantumoriginal/login-sdk';
-import {
-  api,
-  clearInstanceToken,
-  deleteInstanceProfile,
-  setActiveInstanceId,
-  setInstanceToken,
-  upsertInstanceProfile,
-} from '../api/client';
+import { InstanceManager } from './InstanceManager';
 import { startCasLogin } from '../auth/cas';
-import { OrinInstanceProfile } from '../types/orin';
+import { InstanceHealth, OrinInstanceProfile } from '../types/orin';
 
 export interface AuthErrorState {
   kind: 'forbidden' | 'frozen' | 'auth' | 'callback';
@@ -19,53 +12,39 @@ export interface AuthErrorState {
 
 interface InstanceLoginProps {
   bootstrapping: boolean;
+  theme: 'light' | 'dark';
   casUser: QoAuthUser | null;
   instances: OrinInstanceProfile[];
   activeInstanceId: string;
+  health: Record<string, InstanceHealth>;
   authError: AuthErrorState | null;
-  onConnected: () => void;
+  casRenewalNotice: string | null;
+  onConnect: (profile: OrinInstanceProfile) => void | Promise<void>;
   onInstancesChanged: () => void;
+  onProbed: (profile: OrinInstanceProfile, health: InstanceHealth) => void;
+  onToggleTheme: () => void;
   onSignOutCas: () => Promise<void>;
 }
 
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  fontSize: '0.75rem',
-  fontWeight: 600,
-  fontFamily: 'var(--font-mono)',
-  color: 'var(--text-secondary)',
-  marginBottom: '6px',
-};
-
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: '8px 12px',
-  backgroundColor: 'var(--background)',
-  color: 'var(--text-main)',
-  border: '1px solid var(--split)',
-  fontFamily: 'var(--font-mono)',
-};
-
 export const InstanceLogin: React.FC<InstanceLoginProps> = ({
   bootstrapping,
+  theme,
   casUser,
   instances,
   activeInstanceId,
+  health,
   authError,
-  onConnected,
+  casRenewalNotice,
+  onConnect,
   onInstancesChanged,
+  onProbed,
+  onToggleTheme,
   onSignOutCas,
 }) => {
-  const [name, setName] = useState('');
-  const [endpoint, setEndpoint] = useState('');
-  const [instanceToken, setInstanceTokenInput] = useState('');
-  const [showEmergencyToken, setShowEmergencyToken] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
-
   if (bootstrapping) {
     return (
       <main
+        className="orin-login-page"
         style={{
           height: '100vh',
           width: '100vw',
@@ -77,6 +56,7 @@ export const InstanceLogin: React.FC<InstanceLoginProps> = ({
         }}
       >
         <div
+          className="orin-login-card"
           role="status"
           style={{
             width: '440px',
@@ -90,88 +70,31 @@ export const InstanceLogin: React.FC<InstanceLoginProps> = ({
             gap: '10px',
           }}
         >
-          <div style={{ fontSize: '1.125rem', fontWeight: 700, color: 'var(--title-color)' }}>
-            ORIN
+          <div className="orin-login-card__top">
+            <h1 className="orin-login-card__brand">Orin Console</h1>
+            <button
+              type="button"
+              className="m3-theme-button"
+              onClick={onToggleTheme}
+              aria-label={`切换到${theme === 'light' ? '暗色' : '亮色'}主题`}
+            >
+              <md-ripple />
+              <span className="material-symbols-rounded" aria-hidden="true">
+                {theme === 'light' ? 'dark_mode' : 'light_mode'}
+              </span>
+            </button>
           </div>
           <div style={{ fontSize: '0.8125rem', color: 'var(--primary)' }}>
-            VERIFYING QUANTUMORIGINAL CAS SESSION...
+            正在验证 QuantumOriginal CAS 会话
           </div>
         </div>
       </main>
     );
   }
 
-  const displayedError = localError || authError?.message || null;
-
-  const handleSelectSaved = async (profile: OrinInstanceProfile) => {
-    setLocalError(null);
-    setActiveInstanceId(profile.id);
-    if (instanceToken.trim()) {
-      setInstanceToken(instanceToken, profile.url);
-    }
-    onInstancesChanged();
-    setSubmitting(true);
-    try {
-      await api.getStatus();
-      onConnected();
-    } catch (err: unknown) {
-      setLocalError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleConnectNew = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLocalError(null);
-
-    const trimmedUrl = endpoint.trim().replace(/\/+$/, '');
-    if (!trimmedUrl && !import.meta.env.DEV) {
-      setLocalError('请输入 Orin 实例的完整 HTTPS 地址，例如 https://orin-1.internal.qoriginal.vip');
-      return;
-    }
-    if (!casUser && !instanceToken.trim()) {
-      setLocalError('请先通过 QuantumOriginal CAS 登录，或输入该节点的实例令牌');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const authInfo = await api.getAuthInfo(trimmedUrl);
-      if (!authInfo.casEnabled && !instanceToken.trim()) {
-        setShowEmergencyToken(true);
-        setLocalError('目标 Orin 实例未启用 CAS，请输入该实例的 Instance Token。');
-        setSubmitting(false);
-        return;
-      }
-
-      const saved = upsertInstanceProfile({
-        name: name.trim(),
-        url: trimmedUrl,
-        activate: true,
-      });
-      if (instanceToken.trim()) {
-        setInstanceToken(instanceToken, saved.url);
-      } else {
-        clearInstanceToken(saved.url);
-      }
-      onInstancesChanged();
-      await api.getStatus();
-      onConnected();
-    } catch (err: unknown) {
-      setLocalError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleRemoveSaved = (id: string) => {
-    deleteInstanceProfile(id);
-    onInstancesChanged();
-  };
-
   return (
     <main
+      className="orin-login-page"
       style={{
         minHeight: '100vh',
         width: '100vw',
@@ -183,8 +106,9 @@ export const InstanceLogin: React.FC<InstanceLoginProps> = ({
       }}
     >
       <div
+        className="orin-login-card"
         style={{
-          width: '480px',
+          width: '560px',
           maxWidth: '100%',
           padding: '28px',
           backgroundColor: 'var(--card-surface)',
@@ -194,7 +118,7 @@ export const InstanceLogin: React.FC<InstanceLoginProps> = ({
           gap: '20px',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
+        <div className="orin-login-card__top">
           <div>
             <div
               style={{
@@ -205,31 +129,37 @@ export const InstanceLogin: React.FC<InstanceLoginProps> = ({
                 color: 'var(--title-color)',
               }}
             >
-              ORIN CONSOLE
+              Orin
             </div>
             <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
               {casUser
-                ? `已通过 CAS 登录为 ${casUser.user}${casUser.uid ? ` (UID ${casUser.uid})` : ''}`
-                : '使用 QuantumOriginal CAS 登录以连接内网 Orin 实例'}
+                ? `已通过 CAS 登录为 ${casUser.user}${casUser.uid ? `（用户 ID ${casUser.uid}）` : ''}`
+                : '使用 QuantumOriginal CAS 登录，或以实例令牌连接'}
             </p>
           </div>
-          {casUser && (
+          <div className="orin-login-card__actions">
             <button
               type="button"
-              onClick={() => void onSignOutCas()}
-              style={{
-                padding: '6px 10px',
-                backgroundColor: 'transparent',
-                color: 'var(--text-secondary)',
-                border: '1px solid var(--split)',
-                fontFamily: 'var(--font-mono)',
-                fontSize: '0.75rem',
-                fontWeight: 600,
-              }}
+              className="m3-theme-button"
+              onClick={onToggleTheme}
+              aria-label={`切换到${theme === 'light' ? '暗色' : '亮色'}主题`}
             >
-              SWITCH QO
+              <md-ripple />
+              <span className="material-symbols-rounded" aria-hidden="true">
+                {theme === 'light' ? 'dark_mode' : 'light_mode'}
+              </span>
             </button>
-          )}
+            {casUser && (
+              <button
+                type="button"
+                className="m3-action-button"
+                onClick={() => void onSignOutCas()}
+              >
+                <md-ripple />
+                切换 QO 账号
+              </button>
+            )}
+          </div>
         </div>
 
         {!casUser && (
@@ -247,7 +177,7 @@ export const InstanceLogin: React.FC<InstanceLoginProps> = ({
                 fontSize: '0.8125rem',
               }}
             >
-              SIGN IN WITH QUANTUMORIGINAL CAS
+              使用 QuantumOriginal CAS 登录
             </button>
             <button
               type="button"
@@ -262,184 +192,52 @@ export const InstanceLogin: React.FC<InstanceLoginProps> = ({
                 fontSize: '0.8125rem',
               }}
             >
-              SIGN IN WITH QQ AUTH
+              使用 QQ 认证登录
             </button>
           </div>
         )}
 
-        {instances.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={labelStyle}>SAVED ORIN INSTANCES (已保存节点)</div>
-            {instances.map((profile) => {
-              const isActive = profile.id === activeInstanceId;
-              return (
-                <div
-                  key={profile.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '10px',
-                    padding: '10px 12px',
-                    backgroundColor: 'var(--background-secondary)',
-                    border: `1px solid ${isActive ? 'var(--primary)' : 'var(--split)'}`,
-                    fontFamily: 'var(--font-mono)',
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: '0.8125rem', fontWeight: 700, color: 'var(--title-color)' }}>
-                      {profile.name}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '0.75rem',
-                        color: 'var(--text-secondary)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {profile.url || 'LOCAL DEV PROXY'}
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => void handleSelectSaved(profile)}
-                      style={{
-                        padding: '5px 10px',
-                        backgroundColor: 'var(--button-primary-bg)',
-                        color: 'var(--button-primary-text)',
-                        border: 'none',
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '0.75rem',
-                        fontWeight: 600,
-                      }}
-                    >
-                      CONNECT
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveSaved(profile.id)}
-                      aria-label={`移除节点 ${profile.name}`}
-                      style={{
-                        padding: '5px 8px',
-                        backgroundColor: 'transparent',
-                        color: 'var(--error)',
-                        border: '1px solid var(--split)',
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '0.75rem',
-                      }}
-                    >
-                      DEL
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {(casUser || showEmergencyToken) && (
-          <form onSubmit={handleConnectNew} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div style={{ borderTop: '1px solid var(--split)', paddingTop: '16px' }}>
-              <label htmlFor="orin-instance-name" style={labelStyle}>
-                INSTANCE LABEL (节点别名，可选)
-              </label>
-              <input
-                id="orin-instance-name"
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="例如: Node-Main"
-                style={inputStyle}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="orin-instance-url" style={labelStyle}>
-                ORIN ENDPOINT URL (节点反代 HTTPS 地址)
-              </label>
-              <input
-                id="orin-instance-url"
-                type="text"
-                value={endpoint}
-                onChange={(e) => setEndpoint(e.target.value)}
-                placeholder="例如: https://orin-1.internal.qoriginal.vip"
-                style={inputStyle}
-              />
-            </div>
-
-            {showEmergencyToken && (
-              <div>
-                <label htmlFor="emergency-instance-token" style={labelStyle}>
-                  INSTANCE TOKEN (应急令牌，仅存当前标签页会话)
-                </label>
-                <input
-                  id="emergency-instance-token"
-                  type="password"
-                  autoComplete="off"
-                  value={instanceToken}
-                  onChange={(e) => setInstanceTokenInput(e.target.value)}
-                  placeholder="config.toml [Instance] token"
-                  style={inputStyle}
-                />
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              style={{
-                padding: '10px 16px',
-                backgroundColor: 'var(--button-primary-bg)',
-                color: 'var(--button-primary-text)',
-                border: 'none',
-                fontFamily: 'var(--font-mono)',
-                fontWeight: 600,
-                fontSize: '0.8125rem',
-                cursor: submitting ? 'not-allowed' : 'pointer',
-                opacity: submitting ? 0.7 : 1,
-              }}
-            >
-              {submitting ? 'CONNECTING...' : 'ADD AND CONNECT'}
-            </button>
-          </form>
-        )}
-
-        {!showEmergencyToken && (
-          <button
-            type="button"
-            onClick={() => setShowEmergencyToken(true)}
+        <div style={{ borderTop: '1px solid var(--split)', paddingTop: '16px' }}>
+          <div
             style={{
-              alignSelf: 'flex-start',
-              background: 'none',
-              border: 'none',
-              padding: 0,
-              color: 'var(--text-secondary)',
-              fontFamily: 'var(--font-mono)',
               fontSize: '0.75rem',
-              textDecoration: 'underline',
+              fontWeight: 600,
+              fontFamily: 'var(--font-mono)',
+              color: 'var(--text-secondary)',
+              marginBottom: '10px',
             }}
           >
-            使用 Instance Token 应急连接
-          </button>
-        )}
+            选择 Orin 实例
+          </div>
+          <InstanceManager
+            mode="gate"
+            instances={instances}
+            activeId={activeInstanceId}
+            health={health}
+            onActivate={onConnect}
+            onProfilesChanged={onInstancesChanged}
+            onProbed={onProbed}
+          />
+        </div>
 
-        {displayedError && (
+        {authError?.message && (
           <div
             role="alert"
             style={{
               padding: '10px 12px',
-              border: '1px solid var(--error)',
               backgroundColor: 'color-mix(in srgb, var(--error) 10%, transparent)',
+              border: '1px solid var(--error)',
               color: 'var(--error)',
-              fontFamily: 'var(--font-mono)',
               fontSize: '0.8125rem',
+              fontFamily: 'var(--font-mono)',
             }}
           >
-            {displayedError}
+            {authError.message}
+          </div>
+        )}
+        {casRenewalNotice && (
+          <div className="m3-banner m3-banner--warning" role="status">
+            {casRenewalNotice}
           </div>
         )}
       </div>

@@ -234,7 +234,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                 fontWeight: 600,
               }}
             >
-              ACTION SCRIPT
+              动作脚本
             </span>
             <h2
               id="script-editor-title"
@@ -246,7 +246,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                 color: 'var(--title-color)',
               }}
             >
-              {mode === 'new' ? '新建动作脚本 (NEW SCRIPT)' : `编辑脚本: ${scriptName}`}
+              {mode === 'new' ? '新建动作脚本' : `编辑脚本：${scriptName}`}
             </h2>
           </div>
           <button
@@ -263,7 +263,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
               fontSize: '0.8125rem',
             }}
           >
-            ESC / CLOSE
+            按 Esc 关闭
           </button>
         </div>
 
@@ -280,13 +280,13 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                 fontSize: '0.8125rem',
               }}
             >
-              [ERROR] {error}
+              操作失败：{error}
             </div>
           )}
 
           {loading ? (
             <div style={{ padding: '40px 0', textAlign: 'center', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
-              加载脚本内容中 (LOADING SCRIPT)...
+              正在加载脚本内容…
             </div>
           ) : (
             <>
@@ -304,7 +304,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                       color: 'var(--text-secondary)',
                     }}
                   >
-                    动作名称 (ACTION NAME) *
+                    动作名称 *
                   </label>
                   <input
                     id="script-name-input"
@@ -312,7 +312,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     disabled={mode === 'edit'}
-                    placeholder="e.g. cargo-build, docker-push"
+                    placeholder="例如 cargo-build 或 docker-push"
                     required
                     style={{
                       width: '100%',
@@ -338,7 +338,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                       color: 'var(--text-secondary)',
                     }}
                   >
-                    脚本类型 (TYPE)
+                    脚本类型
                   </label>
                   <select
                     id="script-type-select"
@@ -371,7 +371,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                       color: 'var(--text-secondary)',
                     }}
                   >
-                    入口文件 (ENTRY FILE)
+                    入口文件
                   </label>
                   <input
                     id="script-entry-input"
@@ -418,7 +418,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                       fontWeight: activeTab === 'code' ? 600 : 400,
                     }}
                   >
-                    SCRIPT CODE ({entry})
+                    脚本代码（{entry}）
                   </button>
                   <button
                     type="button"
@@ -435,13 +435,13 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                       fontWeight: activeTab === 'manifest' ? 600 : 400,
                     }}
                   >
-                    MANIFEST (entry.toml)
+                    清单文件（entry.toml）
                   </button>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ fontSize: '0.75rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
-                    TEMPLATES:
+                    模板：
                   </span>
                   <button
                     type="button"
@@ -455,7 +455,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                       color: 'var(--text-secondary)',
                     }}
                   >
-                    KTS TEMPLATE
+                    Kotlin Script 模板
                   </button>
                   <button
                     type="button"
@@ -469,7 +469,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                       color: 'var(--text-secondary)',
                     }}
                   >
-                    SHELL TEMPLATE
+                    Shell 模板
                   </button>
                 </div>
               </div>
@@ -493,7 +493,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
                   >
                     <span>{entry}</span>
                     <span>
-                      {lineCount} LINES{dirty ? ' (未保存)' : ''} | Ctrl/Cmd+S 保存
+                      {lineCount} 行{dirty ? '（未保存）' : ''} | Ctrl/Cmd+S 保存
                     </span>
                   </div>
                   <CodeEditor
@@ -559,7 +559,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
               cursor: submitting ? 'not-allowed' : 'pointer',
             }}
           >
-            CANCEL
+            取消
           </button>
           <button
             type="submit"
@@ -576,7 +576,7 @@ export const ScriptEditorModal: React.FC<ScriptEditorModalProps> = ({
               opacity: submitting || loading ? 0.7 : 1,
             }}
           >
-            {submitting ? 'SAVING...' : mode === 'new' ? 'CREATE SCRIPT' : 'SAVE CHANGES'}
+            {submitting ? '正在保存' : mode === 'new' ? '创建脚本' : '保存更改'}
           </button>
         </div>
       </form>

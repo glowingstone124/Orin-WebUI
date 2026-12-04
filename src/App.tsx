@@ -1,31 +1,39 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
-import { QoAuthUser } from '@quantumoriginal/login-sdk';
+import { AccountFrozenError, QoAuthError, QoAuthUser } from '@quantumoriginal/login-sdk';
 import {
   api,
   AUTH_FORBIDDEN_EVENT,
   AUTH_REQUIRED_EVENT,
   CasForbiddenError,
+  InstanceAuthError,
+  NoInstanceConfiguredError,
+} from './api/client';
+import {
   clearAllInstanceTokens,
   getActiveInstance,
   getActiveInstanceId,
   getInstanceProfiles,
   getInstanceToken,
-  InstanceAuthError,
-  NoInstanceConfiguredError,
+  loadDeployedInstances,
+  probeInstance,
   setActiveInstanceId,
-} from './api/client';
-import { bootstrapCasSession, signOutCas } from './auth/cas';
+} from './api/instances';
+import { bootstrapCasSession, refreshCasSessionNow, signOutCas } from './auth/cas';
 import { Header } from './components/Header';
 import { AuthErrorState, InstanceLogin } from './components/InstanceLogin';
 import { Sidebar, ViewType } from './components/Sidebar';
+import { useM3Theme } from './theme/useM3Theme';
 import {
   ActionSummary,
+  CodeStats,
+  InstanceHealth,
   JobItem,
   OrinInstanceProfile,
   OrinStatus,
   OverallDurationMetrics,
   Pipeline,
   RemoteNode,
+  TestRun,
 } from './types/orin';
 
 // Code-split heavy views using React.lazy
@@ -37,6 +45,9 @@ const PipelinesView = React.lazy(() =>
 );
 const JobsView = React.lazy(() =>
   import('./views/JobsView').then((m) => ({ default: m.JobsView }))
+);
+const TestsView = React.lazy(() =>
+  import('./views/TestsView').then((m) => ({ default: m.TestsView }))
 );
 const ScriptsView = React.lazy(() =>
   import('./views/ScriptsView').then((m) => ({ default: m.ScriptsView }))
@@ -67,6 +78,7 @@ const TriggerModal = React.lazy(() =>
 
 const ViewLoadingSkeleton: React.FC = () => (
   <div
+    className="orin-page orin-view-skeleton"
     role="status"
     aria-label="正在加载模块"
     style={{
@@ -104,7 +116,7 @@ const ViewLoadingSkeleton: React.FC = () => (
             color: 'var(--primary)',
           }}
         >
-          ORIN_ASYNC_MODULE // LOADING_CHUNK
+          正在加载页面模块
         </span>
       </div>
       <span
@@ -114,7 +126,7 @@ const ViewLoadingSkeleton: React.FC = () => (
           letterSpacing: '0.05em',
         }}
       >
-        SYS.IO.PULLING
+        正在读取组件
       </span>
     </div>
 
@@ -184,35 +196,9 @@ const ViewLoadingSkeleton: React.FC = () => (
 );
 
 const ModalLoadingFallback: React.FC = () => (
-  <div
-    role="status"
-    aria-label="正在加载弹窗"
-    style={{
-      position: 'fixed',
-      top: '50%',
-      left: '50%',
-      transform: 'translate(-50%, -50%)',
-      backgroundColor: 'var(--card-surface)',
-      border: '1px solid var(--primary)',
-      padding: '14px 20px',
-      fontFamily: 'var(--font-mono)',
-      fontSize: '0.8125rem',
-      color: 'var(--primary)',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '10px',
-      zIndex: 9999,
-    }}
-  >
-    <span
-      style={{
-        display: 'inline-block',
-        width: '6px',
-        height: '6px',
-        backgroundColor: 'var(--primary)',
-      }}
-    />
-    <span>LOADING MODAL...</span>
+  <div className="m3-modal-loading" role="status" aria-label="正在加载弹窗">
+    <md-circular-progress indeterminate aria-label="正在加载" />
+    <span>正在加载</span>
   </div>
 );
 
@@ -233,16 +219,23 @@ const VIEW_MAP: Record<string, ViewType> = {
   '2': 'pipelines',
   '3': 'scripts',
   '4': 'jobs',
-  '5': 'cluster',
-  '6': 'settings',
+  '5': 'tests',
+  '6': 'cluster',
+  '7': 'settings',
 };
 
+const CAS_SESSION_RENEW_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const CAS_SESSION_RETRY_INTERVAL_MS = 5 * 60 * 1000;
+
 export const App: React.FC = () => {
+  const { theme, seedColor, seedPresets, setSeedColor, toggleTheme } = useM3Theme();
   const [view, setView] = useState<ViewType>('dashboard');
   const [status, setStatus] = useState<OrinStatus | null>(null);
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [scripts, setScripts] = useState<ActionSummary[]>([]);
   const [jobs, setJobs] = useState<JobItem[]>([]);
+  const [testRuns, setTestRuns] = useState<TestRun[]>([]);
+  const [codeStats, setCodeStats] = useState<CodeStats[]>([]);
   const [clusterNodes, setClusterNodes] = useState<RemoteNode[]>([]);
   const [metrics, setMetrics] = useState<OverallDurationMetrics | null>(null);
   const [availableActions, setAvailableActions] = useState<string[]>([]);
@@ -276,31 +269,12 @@ export const App: React.FC = () => {
   const [casUser, setCasUser] = useState<QoAuthUser | null>(null);
   const [instances, setInstances] = useState<OrinInstanceProfile[]>(() => getInstanceProfiles());
   const [activeInstanceId, setActiveInstanceIdState] = useState<string>(() => getActiveInstanceId());
+  const [health, setHealth] = useState<Record<string, InstanceHealth>>({});
   const [authRequired, setAuthRequired] = useState(true);
   const [authError, setAuthError] = useState<AuthErrorState | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
-
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = localStorage.getItem('theme');
-    if (saved === 'light' || saved === 'dark') return saved;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  });
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('theme', theme);
-  }, [theme]);
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    const handleChange = (e: MediaQueryListEvent) => {
-      if (!localStorage.getItem('theme')) {
-        setTheme(e.matches ? 'dark' : 'light');
-      }
-    };
-    mediaQuery.addEventListener('change', handleChange);
-    return () => mediaQuery.removeEventListener('change', handleChange);
-  }, []);
+  const [casRefreshRetrySoon, setCasRefreshRetrySoon] = useState(false);
+  const [casRenewalError, setCasRenewalError] = useState<string | null>(null);
 
   const syncInstancesState = useCallback(() => {
     setInstances(getInstanceProfiles());
@@ -311,6 +285,8 @@ export const App: React.FC = () => {
     setStatus(null);
     setPipelines([]);
     setJobs([]);
+    setTestRuns([]);
+    setCodeStats([]);
     setScripts([]);
     setAvailableActions([]);
     setClusterNodes([]);
@@ -322,38 +298,188 @@ export const App: React.FC = () => {
   // Bootstrap CAS login callback or restore saved QO session on initial load.
   useEffect(() => {
     let mounted = true;
-    void bootstrapCasSession().then((res) => {
-      if (!mounted) return;
-      setCasUser(res.user);
-      syncInstancesState();
-      const activeInst = getActiveInstance();
-      const hasCredential = Boolean(res.user) || Boolean(activeInst && getInstanceToken(activeInst.url));
+    // Deployment-provided instances are applied before the gate decides whether to connect.
+    void loadDeployedInstances()
+      .catch(() => 0)
+      .then(() => bootstrapCasSession())
+      .then((res) => {
+        if (!mounted) return;
+        setCasUser(res.user);
+        setCasRefreshRetrySoon(Boolean(res.retryRefreshSoon));
+        setCasRenewalError(null);
+        syncInstancesState();
+        const activeInst = getActiveInstance();
+        const hasCredential = Boolean(res.user) || Boolean(activeInst && getInstanceToken(activeInst.id));
 
-      if (res.frozen) {
-        setAuthError({ kind: 'frozen', code: 'ACCOUNT_FROZEN', message: res.error || '账号已被冻结' });
-        setAuthRequired(true);
-      } else if (!hasCredential || !activeInst) {
-        if (res.error) {
-          setAuthError({ kind: 'callback', message: res.error });
+        if (res.frozen) {
+          setAuthError({ kind: 'frozen', code: 'ACCOUNT_FROZEN', message: res.error || '账号已被冻结' });
+          setAuthRequired(true);
+        } else if (!hasCredential || !activeInst) {
+          if (res.error) {
+            setAuthError({ kind: 'callback', message: res.error });
+          }
+          setAuthRequired(true);
+        } else {
+          if (res.error) {
+            if (res.retryRefreshSoon) {
+              setCasRenewalError(res.error);
+            } else {
+              setConnectionError(res.error);
+            }
+          }
+          setAuthError(null);
+          setAuthRequired(false);
         }
-        setAuthRequired(true);
-      } else {
-        if (res.error) {
-          setConnectionError(res.error);
-        }
-        setAuthError(null);
-        setAuthRequired(false);
-      }
-      setBootstrapping(false);
-    });
+        setBootstrapping(false);
+      });
     return () => {
       mounted = false;
     };
   }, [syncInstancesState]);
 
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
-  };
+  useEffect(() => {
+    if (bootstrapping || !casUser) return;
+
+    let cancelled = false;
+    let refreshInFlight = false;
+    let timerId: number | null = null;
+    let nextRefreshAt =
+      Date.now() +
+      (casRefreshRetrySoon ? CAS_SESSION_RETRY_INTERVAL_MS : CAS_SESSION_RENEW_INTERVAL_MS);
+
+    const scheduleRefresh = (delayMs: number) => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      nextRefreshAt = Date.now() + delayMs;
+      timerId = window.setTimeout(checkRefreshDue, delayMs);
+    };
+
+    const clearInvalidSession = async (reason: 'frozen' | 'invalid') => {
+      let cleanupError: string | null = null;
+      try {
+        await signOutCas();
+      } catch (error: unknown) {
+        cleanupError = error instanceof Error ? error.message : String(error);
+      }
+      if (cancelled) return;
+
+      setCasUser(null);
+      setCasRefreshRetrySoon(false);
+      clearWorkspaceData();
+      if (reason === 'frozen') {
+        setAuthError({
+          kind: 'frozen',
+          code: 'ACCOUNT_FROZEN',
+          message: 'QuantumOriginal 账号已被冻结，CAS 会话已退出。',
+        });
+        setCasRenewalError(
+          cleanupError ? `清理本地 CAS 会话失败：${cleanupError}` : null
+        );
+        setAuthRequired(true);
+        return;
+      }
+
+      const activeInstance = getActiveInstance();
+      const hasInstanceToken = Boolean(
+        activeInstance && getInstanceToken(activeInstance.id)
+      );
+      if (hasInstanceToken) {
+        setAuthError(null);
+        setCasRenewalError(
+          cleanupError
+            ? `CAS 会话已失效，清理本地凭据失败：${cleanupError}`
+            : 'CAS 会话已失效；当前实例仍可使用 Instance Token 访问。'
+        );
+        setAuthRequired(false);
+      } else {
+        setAuthError({
+          kind: 'auth',
+          code: 'INVALID_TOKEN',
+          message: 'CAS 会话已失效，已自动退出登录，请重新登录。',
+        });
+        setCasRenewalError(
+          cleanupError ? `清理本地 CAS 会话失败：${cleanupError}` : null
+        );
+        setAuthRequired(true);
+      }
+    };
+
+    const refreshSession = async () => {
+      if (cancelled || refreshInFlight) return;
+      refreshInFlight = true;
+      try {
+        const refreshed = await refreshCasSessionNow();
+        if (cancelled) return;
+        setCasUser(refreshed);
+        setCasRenewalError(null);
+        setCasRefreshRetrySoon(false);
+        scheduleRefresh(CAS_SESSION_RENEW_INTERVAL_MS);
+      } catch (error: unknown) {
+        if (cancelled) return;
+        if (error instanceof AccountFrozenError) {
+          await clearInvalidSession('frozen');
+          return;
+        }
+        if (error instanceof QoAuthError && error.code === 'INVALID_TOKEN') {
+          await clearInvalidSession('invalid');
+          return;
+        }
+
+        const detail = error instanceof Error ? error.message : String(error);
+        setCasRenewalError(
+          `CAS 会话自动续期失败，将在 5 分钟后重试：${detail}`
+        );
+        setCasRefreshRetrySoon(true);
+        scheduleRefresh(CAS_SESSION_RETRY_INTERVAL_MS);
+      } finally {
+        refreshInFlight = false;
+      }
+    };
+
+    function checkRefreshDue() {
+      if (cancelled || refreshInFlight || Date.now() < nextRefreshAt) return;
+      void refreshSession();
+    }
+
+    timerId = window.setTimeout(
+      checkRefreshDue,
+      Math.max(0, nextRefreshAt - Date.now())
+    );
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') checkRefreshDue();
+    };
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    window.addEventListener('focus', refreshWhenVisible);
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+      window.removeEventListener('focus', refreshWhenVisible);
+    };
+  }, [bootstrapping, casUser, casRefreshRetrySoon, clearWorkspaceData]);
+
+  const handleProbed = useCallback((profile: OrinInstanceProfile, result: InstanceHealth) => {
+    setHealth((prev) => ({ ...prev, [profile.id]: result }));
+  }, []);
+
+  const probeAll = useCallback(
+    async (profiles: OrinInstanceProfile[]) => {
+      const results = await Promise.all(profiles.map((profile) => probeInstance(profile)));
+      setHealth((prev) => {
+        const next = { ...prev };
+        profiles.forEach((profile, index) => {
+          next[profile.id] = results[index];
+        });
+        return next;
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (instances.length === 0) return;
+    void probeAll(instances);
+  }, [instances, probeAll]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -381,9 +507,9 @@ export const App: React.FC = () => {
       }
 
       let digit: string | null = null;
-      if (e.code && /^Digit[1-6]$/.test(e.code)) {
+      if (e.code && /^Digit[1-7]$/.test(e.code)) {
         digit = e.code.replace('Digit', '');
-      } else if (e.key >= '1' && e.key <= '6') {
+      } else if (e.key >= '1' && e.key <= '7') {
         digit = e.key;
       }
 
@@ -418,10 +544,12 @@ export const App: React.FC = () => {
   const refreshAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [st, pList, jList, nList, mMetrics, aList, sList] = await Promise.allSettled([
+      const [st, pList, jList, tList, cList, nList, mMetrics, aList, sList] = await Promise.allSettled([
         api.getStatus(),
         api.getPipelines(),
         api.getJobs(),
+        api.getTestRuns({ limit: 100 }),
+        api.getCodeStats({ limit: 50 }),
         api.getClusterNodes(),
         api.getDurationMetrics(),
         api.getAvailableActions(),
@@ -441,6 +569,8 @@ export const App: React.FC = () => {
       }
       if (pList.status === 'fulfilled') setPipelines(pList.value);
       if (jList.status === 'fulfilled') setJobs(jList.value);
+      if (tList.status === 'fulfilled') setTestRuns(tList.value);
+      if (cList.status === 'fulfilled') setCodeStats(cList.value);
       if (nList.status === 'fulfilled') setClusterNodes(nList.value);
       if (mMetrics.status === 'fulfilled') setMetrics(mMetrics.value);
       if (aList.status === 'fulfilled') setAvailableActions(aList.value);
@@ -490,18 +620,46 @@ export const App: React.FC = () => {
     };
   }, [bootstrapping, authRequired, activeInstanceId, refreshAll]);
 
-  const handleSelectInstance = (id: string) => {
-    setActiveInstanceId(id);
+  // Switching only happens after a successful probe, so a bad node never blanks the console.
+  const handleSwitchInstance = async (profile: OrinInstanceProfile) => {
+    const probe = await probeInstance(profile);
+    handleProbed(profile, probe);
+    if (!probe.reachable) {
+      showToast(`无法切换到 ${profile.name}: ${probe.error ?? '实例不可达'}`);
+      return;
+    }
+    setActiveInstanceId(profile.id);
     syncInstancesState();
     clearWorkspaceData();
     setAuthError(null);
-    showToast('已切换目标 Orin 实例');
+    showToast(`已切换到 ${profile.name}`);
+  };
+
+  // Gate flow: probe, activate, then verify credentials against the instance.
+  const handleConnectInstance = async (profile: OrinInstanceProfile) => {
+    const probe = await probeInstance(profile);
+    handleProbed(profile, probe);
+    if (!probe.reachable) {
+      setAuthError({ kind: 'auth', message: `无法连接 ${profile.name}: ${probe.error ?? '实例不可达'}` });
+      return;
+    }
+    setActiveInstanceId(profile.id);
+    syncInstancesState();
+    try {
+      await api.getStatus();
+      setAuthError(null);
+      setAuthRequired(false);
+    } catch (err: unknown) {
+      setAuthError({ kind: 'auth', message: err instanceof Error ? err.message : String(err) });
+    }
   };
 
   const handleSignOut = async () => {
     clearAllInstanceTokens();
     await signOutCas();
     setCasUser(null);
+    setCasRefreshRetrySoon(false);
+    setCasRenewalError(null);
     setAuthError(null);
     clearWorkspaceData();
     setAuthRequired(true);
@@ -542,16 +700,17 @@ export const App: React.FC = () => {
     return (
       <InstanceLogin
         bootstrapping={bootstrapping}
+        theme={theme}
         casUser={casUser}
         instances={instances}
         activeInstanceId={activeInstanceId}
+        health={health}
         authError={authError}
-        onConnected={() => {
-          syncInstancesState();
-          setAuthError(null);
-          setAuthRequired(false);
-        }}
+        casRenewalNotice={casRenewalError}
+        onConnect={(profile) => void handleConnectInstance(profile)}
         onInstancesChanged={syncInstancesState}
+        onProbed={handleProbed}
+        onToggleTheme={toggleTheme}
         onSignOutCas={handleSignOut}
       />
     );
@@ -562,16 +721,7 @@ export const App: React.FC = () => {
   ).length;
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100vh',
-        width: '100vw',
-        overflow: 'hidden',
-        backgroundColor: 'var(--background)',
-      }}
-    >
+    <div className="orin-shell">
       <Header
         status={status}
         loading={loading}
@@ -579,14 +729,18 @@ export const App: React.FC = () => {
         casUser={casUser}
         instances={instances}
         activeInstanceId={activeInstanceId}
-        onSelectInstance={handleSelectInstance}
+        health={health}
+        onSelectInstance={(id) => {
+          const profile = instances.find((p) => p.id === id);
+          if (profile) void handleSwitchInstance(profile);
+        }}
         onManageInstances={() => setView('settings')}
         onToggleTheme={toggleTheme}
         onRefresh={() => void refreshAll()}
         onSignOut={() => void handleSignOut()}
       />
 
-      <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+      <div className="orin-layout">
         <Sidebar
           currentView={view}
           onSelectView={setView}
@@ -596,49 +750,29 @@ export const App: React.FC = () => {
           scriptsCount={scripts.length}
         />
 
-        <main
-          id="main-content"
-          tabIndex={-1}
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            padding: '24px 32px',
-            backgroundColor: 'var(--background-secondary)',
-          }}
-        >
+        <main id="main-content" className="orin-content" tabIndex={-1}>
           {connectionError && (
             <div
+              className="m3-banner m3-banner--error"
               role="alert"
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '12px',
-                marginBottom: '16px',
-                padding: '10px 14px',
-                border: '1px solid var(--error)',
-                backgroundColor: 'color-mix(in srgb, var(--error) 10%, transparent)',
-                color: 'var(--error)',
-                fontFamily: 'var(--font-mono)',
-                fontSize: '0.8125rem',
-              }}
             >
               <span>无法连接到 Orin 服务: {connectionError}</span>
               <button
                 type="button"
+                className="m3-action-button m3-action-button--outlined"
                 onClick={() => void refreshAll()}
-                style={{
-                  padding: '4px 10px',
-                  backgroundColor: 'var(--card-surface)',
-                  color: 'var(--text-main)',
-                  border: '1px solid var(--split)',
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                }}
               >
-                RETRY
+                <md-ripple />
+                <span className="material-symbols-rounded" aria-hidden="true">
+                  refresh
+                </span>
+                重试
               </button>
+            </div>
+          )}
+          {casRenewalError && (
+            <div className="m3-banner m3-banner--warning" role="status">
+              {casRenewalError}
             </div>
           )}
 
@@ -648,6 +782,8 @@ export const App: React.FC = () => {
                 status={status}
                 pipelines={pipelines}
                 jobs={jobs}
+                testRuns={testRuns}
+                codeStats={codeStats}
                 metrics={metrics}
                 onSelectPipeline={(p) => setTriggerPipeline(p)}
                 onSelectJob={(id) => {
@@ -695,6 +831,18 @@ export const App: React.FC = () => {
               />
             )}
 
+            {view === 'tests' && (
+              <TestsView
+                testRuns={testRuns}
+                codeStats={codeStats}
+                onRefresh={() => void refreshAll()}
+                onSelectJobLogs={(jobId) => {
+                  setSelectedJobId(jobId);
+                  setView('jobs');
+                }}
+              />
+            )}
+
             {view === 'cluster' && (
               <ClusterView
                 nodes={clusterNodes}
@@ -705,13 +853,21 @@ export const App: React.FC = () => {
             {view === 'settings' && (
               <SettingsView
                 casUser={casUser}
-                onCasUserUpdated={setCasUser}
-                onSignOutCas={handleSignOut}
-                onInstancesUpdated={() => {
-                  syncInstancesState();
-                  clearWorkspaceData();
-                  void refreshAll();
+                instances={instances}
+                activeInstanceId={activeInstanceId}
+                health={health}
+                seedColor={seedColor}
+                seedPresets={seedPresets}
+                onSeedColorChange={setSeedColor}
+                onCasUserUpdated={(user) => {
+                  setCasUser(user);
+                  setCasRefreshRetrySoon(false);
+                  setCasRenewalError(null);
                 }}
+                onSignOutCas={handleSignOut}
+                onActivateInstance={(profile) => void handleSwitchInstance(profile)}
+                onInstancesUpdated={syncInstancesState}
+                onProbed={handleProbed}
                 onRefreshAll={() => void refreshAll()}
               />
             )}
@@ -792,22 +948,7 @@ export const App: React.FC = () => {
       </Suspense>
 
       {toast && (
-        <aside
-          role="status"
-          aria-live="polite"
-          style={{
-            position: 'fixed',
-            bottom: '24px',
-            right: '24px',
-            padding: '12px 20px',
-            backgroundColor: 'var(--title-color)',
-            color: 'var(--background)',
-            border: '1px solid var(--split)',
-            fontFamily: 'var(--font-mono)',
-            fontSize: '0.8125rem',
-            zIndex: 9999,
-          }}
-        >
+        <aside className="m3-toast" role="status" aria-live="polite">
           {toast}
         </aside>
       )}

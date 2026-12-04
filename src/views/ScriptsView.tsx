@@ -58,7 +58,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="orin-page orin-page--scripts" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Header & Actions */}
       <div
         style={{
@@ -79,7 +79,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
               margin: '0 0 4px 0',
             }}
           >
-            动作脚本库 (ACTION SCRIPTS)
+            动作脚本库
           </h2>
           <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
             管理并在线编写 Orin 流水线可调用的 Kotlin 脚本 (.kts) 与 Shell 脚本 (.sh)
@@ -99,7 +99,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
               color: 'var(--text-main)',
             }}
           >
-            REFRESH
+            刷新
           </button>
           <button
             type="button"
@@ -114,7 +114,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
               fontWeight: 600,
             }}
           >
-            + NEW SCRIPT
+            新建脚本
           </button>
         </div>
       </div>
@@ -130,7 +130,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
             fontSize: '0.8125rem',
           }}
         >
-          [ERROR] {actionError}
+          操作失败：{actionError}
         </div>
       )}
 
@@ -150,7 +150,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
           }}
         >
           <div style={{ fontSize: '0.75rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
-            TOTAL SCRIPTS
+            脚本总数
           </div>
           <div style={{ fontSize: '1.5rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--primary)', marginTop: '4px' }}>
             {scripts.length}
@@ -164,7 +164,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
           }}
         >
           <div style={{ fontSize: '0.75rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
-            KOTLIN SCRIPTS (.kts)
+            Kotlin 脚本
           </div>
           <div style={{ fontSize: '1.5rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--text-main)', marginTop: '4px' }}>
             {ktsCount}
@@ -178,7 +178,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
           }}
         >
           <div style={{ fontSize: '0.75rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
-            SHELL SCRIPTS (.sh)
+            Shell 脚本
           </div>
           <div style={{ fontSize: '1.5rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--text-main)', marginTop: '4px' }}>
             {shCount}
@@ -200,7 +200,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
         <div style={{ flex: 1 }}>
           <input
             type="text"
-            placeholder="Search scripts by name or file..."
+            placeholder="搜索脚本名称或文件"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{
@@ -230,7 +230,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
                 fontWeight: typeFilter === t ? 600 : 400,
               }}
             >
-              {t.toUpperCase()}
+              {t === 'all' ? '全部' : t === 'kts' ? 'Kotlin' : 'Shell'}
             </button>
           ))}
         </div>
@@ -239,7 +239,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
       {/* Scripts Grid */}
       {loading ? (
         <div style={{ padding: '60px 0', textAlign: 'center', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
-          LOADING SCRIPTS...
+          正在加载脚本
         </div>
       ) : filteredScripts.length === 0 ? (
         <div
@@ -251,7 +251,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
           }}
         >
           <p style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', margin: '0 0 16px 0' }}>
-            {search || typeFilter !== 'all' ? '未找到匹配的脚本。' : '暂无动作脚本，请点击下方按钮新建。'}
+            {search || typeFilter !== 'all' ? '未找到匹配的脚本。' : '暂无动作脚本，请新建一个脚本。'}
           </p>
           <button
             type="button"
@@ -265,7 +265,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
               fontSize: '0.8125rem',
             }}
           >
-            + CREATE FIRST SCRIPT
+            创建首个脚本
           </button>
         </div>
       ) : (
@@ -323,21 +323,21 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
                       border: `1px solid ${s.entryType === 'kts' ? 'var(--primary)' : 'var(--warning)'}`,
                     }}
                   >
-                    .{s.entryType.toUpperCase()}
+                    .{s.entryType}
                   </span>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8125rem' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>Entry File:</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>入口文件</span>
                     <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-main)' }}>{s.entry}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>Size:</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>文件大小</span>
                     <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-main)' }}>{formatFileSize(s.size)}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>Modified:</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>修改时间</span>
                     <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                       {formatTimestamp(s.lastModified)}
                     </span>
@@ -369,7 +369,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
                     cursor: 'pointer',
                   }}
                 >
-                  EDIT SCRIPT
+                  编辑脚本
                 </button>
                 <button
                   type="button"
@@ -385,7 +385,7 @@ export const ScriptsView: React.FC<ScriptsViewProps> = ({
                     cursor: deletingName === s.name ? 'not-allowed' : 'pointer',
                   }}
                 >
-                  {deletingName === s.name ? 'DEL...' : 'DELETE'}
+                  {deletingName === s.name ? '正在删除' : '删除'}
                 </button>
               </div>
             </div>

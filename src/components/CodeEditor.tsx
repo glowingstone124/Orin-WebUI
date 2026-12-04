@@ -1,5 +1,15 @@
-import React, { useMemo, useRef } from 'react';
-import { Language, tokenize } from '../lib/highlight';
+import React, { useEffect, useRef } from 'react';
+import { Compartment, EditorState, Extension } from '@codemirror/state';
+import { EditorView, placeholder as cmPlaceholder } from '@codemirror/view';
+import { basicSetup } from 'codemirror';
+import { StreamLanguage } from '@codemirror/language';
+import { autocompletion } from '@codemirror/autocomplete';
+import { kotlin as kotlinMode } from '@codemirror/legacy-modes/mode/clike';
+import { shell as shellMode } from '@codemirror/legacy-modes/mode/shell';
+import { toml as tomlMode } from '@codemirror/legacy-modes/mode/toml';
+import { createOrinCompletionSource } from '../lib/orinCompletions';
+
+export type Language = 'kotlin' | 'shell' | 'toml' | 'plain';
 
 interface CodeEditorProps {
   value: string;
@@ -10,6 +20,71 @@ interface CodeEditorProps {
   height?: number;
 }
 
+const languageCompartment = new Compartment();
+const autocompletionCompartment = new Compartment();
+
+function languageExtension(language: Language): Extension {
+  switch (language) {
+    case 'kotlin':
+      return StreamLanguage.define(kotlinMode);
+    case 'shell':
+      return StreamLanguage.define(shellMode);
+    case 'toml':
+      return StreamLanguage.define(tomlMode);
+    default:
+      return [];
+  }
+}
+
+function autocompletionExtension(language: Language): Extension {
+  // Static API-aware completion for the injected orin/context surface in KTS actions.
+  return language === 'kotlin'
+    ? autocompletion({ override: [createOrinCompletionSource(language)] })
+    : [];
+}
+
+function editorTheme(height: number): Extension {
+  return EditorView.theme({
+    '&': {
+      height: `${height}px`,
+      backgroundColor: 'var(--background)',
+      color: 'var(--text-main)',
+    },
+    '.cm-content': {
+      fontFamily: 'var(--font-mono)',
+      fontSize: '0.8125rem',
+      caretColor: 'var(--primary)',
+    },
+    '.cm-gutters': {
+      backgroundColor: 'var(--background-secondary)',
+      color: 'var(--text-muted)',
+      border: 'none',
+      borderRight: '1px solid var(--split)',
+    },
+    '.cm-activeLine': {
+      backgroundColor: 'color-mix(in srgb, var(--primary) 6%, transparent)',
+    },
+    '.cm-activeLineGutter': {
+      backgroundColor: 'color-mix(in srgb, var(--primary) 8%, transparent)',
+    },
+    '&.cm-focused': {
+      outline: 'none',
+    },
+    '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
+      backgroundColor: 'color-mix(in srgb, var(--primary) 20%, transparent)',
+    },
+    '.cm-tooltip': {
+      backgroundColor: 'var(--card-surface)',
+      border: '1px solid var(--split)',
+      fontFamily: 'var(--font-mono)',
+    },
+    '.cm-tooltip-autocomplete ul li[aria-selected]': {
+      backgroundColor: 'var(--primary)',
+      color: 'var(--button-primary-text)',
+    },
+  });
+}
+
 export const CodeEditor: React.FC<CodeEditorProps> = ({
   value,
   onChange,
@@ -18,84 +93,77 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   placeholder,
   height = 340,
 }) => {
-  const layerRef = useRef<HTMLPreElement>(null);
-  const gutterRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const onChangeRef = useRef(onChange);
+  const valueRef = useRef(value);
+  onChangeRef.current = onChange;
+  valueRef.current = value;
 
-  const tokens = useMemo(() => tokenize(value, language), [value, language]);
-  const lineCount = useMemo(() => value.split('\n').length, [value]);
-  const lineNumbers = useMemo(
-    () => Array.from({ length: lineCount }, (_, i) => i + 1).join('\n'),
-    [lineCount]
-  );
+  // Mount the editor once; language and external value changes are applied below.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: valueRef.current,
+        extensions: [
+          basicSetup,
+          languageCompartment.of(languageExtension(language)),
+          autocompletionCompartment.of(autocompletionExtension(language)),
+          cmPlaceholder(placeholder ?? ''),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged) {
+              onChangeRef.current(update.state.doc.toString());
+            }
+          }),
+          editorTheme(height),
+          EditorView.contentAttributes.of({ 'aria-label': ariaLabel }),
+        ],
+      }),
+      parent: container,
+    });
+    viewRef.current = view;
+    return () => {
+      view.destroy();
+      viewRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const syncScroll = (e: React.UIEvent<HTMLTextAreaElement>) => {
-    const { scrollTop, scrollLeft } = e.currentTarget;
-    if (layerRef.current) {
-      layerRef.current.scrollTop = scrollTop;
-      layerRef.current.scrollLeft = scrollLeft;
+  // Sync external value changes (e.g. loading a different script) into the editor.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const current = view.state.doc.toString();
+    if (value !== current) {
+      view.dispatch({
+        changes: { from: 0, to: current.length, insert: value },
+      });
     }
-    if (gutterRef.current) {
-      gutterRef.current.scrollTop = scrollTop;
-    }
-  };
+  }, [value]);
 
-  const insertText = (el: HTMLTextAreaElement, text: string) => {
-    el.setRangeText(text, el.selectionStart, el.selectionEnd, 'end');
-    onChange(el.value);
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
-    const el = e.currentTarget;
-
-    if (e.key === 'Tab' && !e.shiftKey) {
-      e.preventDefault();
-      insertText(el, '  ');
-      return;
-    }
-
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      const lineStart = el.value.lastIndexOf('\n', el.selectionStart - 1) + 1;
-      const beforeCursor = el.value.slice(lineStart, el.selectionStart);
-      const indent = /^[ \t]*/.exec(beforeCursor)?.[0] ?? '';
-      const opensBlock = /[{([]\s*$/.test(beforeCursor);
-      insertText(el, `\n${indent}${opensBlock ? '  ' : ''}`);
-    }
-  };
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: [
+        languageCompartment.reconfigure(languageExtension(language)),
+        autocompletionCompartment.reconfigure(autocompletionExtension(language)),
+      ],
+    });
+  }, [language]);
 
   return (
-    <div className="code-editor" style={{ height }}>
-      <div ref={gutterRef} className="code-editor__gutter" aria-hidden="true">
-        {lineNumbers}
-      </div>
-      <div className="code-editor__surface">
-        <pre ref={layerRef} className="code-editor__layer" aria-hidden="true">
-          {tokens.map((token, i) =>
-            token.type === 'plain' ? (
-              token.text
-            ) : (
-              <span key={i} className={`tok-${token.type}`}>
-                {token.text}
-              </span>
-            )
-          )}
-          {'\n'}
-        </pre>
-        <textarea
-          className="code-editor__input"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onScroll={syncScroll}
-          placeholder={placeholder}
-          aria-label={ariaLabel}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-          wrap="off"
-        />
-      </div>
-    </div>
+    <div
+      ref={containerRef}
+      aria-label={ariaLabel}
+      style={{
+        height,
+        overflow: 'hidden',
+        border: '1px solid var(--split)',
+        backgroundColor: 'var(--background)',
+      }}
+    />
   );
 };

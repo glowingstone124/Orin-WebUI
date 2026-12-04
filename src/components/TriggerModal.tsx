@@ -141,7 +141,7 @@ export const TriggerModal: React.FC<TriggerModalProps> = ({
             padding: '4px 8px',
           }}
         >
-          [ESC]
+          关闭
         </button>
       </div>
 
@@ -158,7 +158,7 @@ export const TriggerModal: React.FC<TriggerModalProps> = ({
               marginBottom: '6px',
             }}
           >
-            MANUAL TOKEN (可选，管理会话已授权时可留空)
+            手动触发令牌（管理会话已授权时可留空）
           </label>
           <input
             id="trigger-token"
@@ -195,7 +195,7 @@ export const TriggerModal: React.FC<TriggerModalProps> = ({
                 color: 'var(--text-secondary)',
               }}
             >
-              PIPELINE INPUTS (输入变量参数)
+              输入参数
             </span>
             <button
               type="button"
@@ -209,7 +209,7 @@ export const TriggerModal: React.FC<TriggerModalProps> = ({
                 fontFamily: 'var(--font-mono)',
               }}
             >
-              + ADD INPUT
+              添加参数
             </button>
           </div>
 
@@ -218,7 +218,7 @@ export const TriggerModal: React.FC<TriggerModalProps> = ({
               <div key={idx} style={{ display: 'flex', gap: '8px' }}>
                 <input
                   type="text"
-                  placeholder="Key (e.g. branch)"
+                  placeholder="键（例如 branch）"
                   value={item.key}
                   onChange={(e) => handleInputChange(idx, 'key', e.target.value)}
                   style={{
@@ -233,7 +233,7 @@ export const TriggerModal: React.FC<TriggerModalProps> = ({
                 />
                 <input
                   type="text"
-                  placeholder="Value (e.g. main)"
+                  placeholder="值（例如 main）"
                   value={item.value}
                   onChange={(e) => handleInputChange(idx, 'value', e.target.value)}
                   style={{
@@ -306,7 +306,7 @@ export const TriggerModal: React.FC<TriggerModalProps> = ({
               fontWeight: 600,
             }}
           >
-            CANCEL
+            取消
           </button>
           <button
             type="submit"
@@ -322,7 +322,7 @@ export const TriggerModal: React.FC<TriggerModalProps> = ({
               opacity: submitting ? 0.7 : 1,
             }}
           >
-            {submitting ? 'TRIGGERING...' : 'TRIGGER NOW'}
+            {submitting ? '正在触发' : '立即触发'}
           </button>
         </div>
       </form>

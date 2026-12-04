@@ -81,14 +81,14 @@
   color: transparent;
 }
 
-.tok-comment { color: #7c8aa5; font-style: italic; }
-.tok-string { color: #54d88e; }
-.tok-number { color: #f6c866; }
-.tok-keyword { color: #5b9bf6; font-weight: 600; }
-.tok-type { color: #a3c7ff; }
-.tok-function { color: #7dd3c8; }
-.tok-variable { color: #f6a86b; }
-.tok-annotation { color: #c4a7ff; }
-.tok-key { color: #a3c7ff; }
-.tok-table { color: #5b9bf6; font-weight: 600; }
-.tok-operator { color: #9ca3af; }
+.tok-comment { color: var(--code-comment); font-style: italic; }
+.tok-string { color: var(--code-string); }
+.tok-number { color: var(--md-sys-color-warning); }
+.tok-keyword { color: var(--code-keyword); font-weight: 600; }
+.tok-type { color: var(--md-sys-color-tertiary); }
+.tok-function { color: var(--md-sys-color-success); }
+.tok-variable { color: var(--md-sys-color-warning); }
+.tok-annotation { color: var(--md-sys-color-secondary); }
+.tok-key { color: var(--code-keyword); }
+.tok-table { color: var(--md-sys-color-primary); font-weight: 600; }
+.tok-operator { color: var(--md-sys-color-on-surface-variant); }

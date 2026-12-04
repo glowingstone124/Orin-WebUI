@@ -47,64 +47,34 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
 
   const renderTriggerBadges = (triggers: string[]) => {
     if (!triggers || triggers.length === 0) {
-      return (
-        <span
-          style={{
-            padding: '2px 6px',
-            fontSize: '0.6875rem',
-            fontFamily: 'var(--font-mono)',
-            border: '1px solid var(--split)',
-            color: 'var(--text-muted)',
-          }}
-        >
-          NONE
-        </span>
-      );
+      return <span className="m3-filter-chip">无触发</span>;
     }
 
     return triggers.map((trig) => {
       const norm = trig.toUpperCase();
-      let color = 'var(--text-main)';
-      let border = 'var(--split)';
-      let bg = 'var(--background-secondary)';
-
-      if (norm === 'MANUAL') {
-        color = 'var(--primary)';
-        border = 'var(--primary)';
-        bg = 'color-mix(in srgb, var(--primary) 10%, transparent)';
-      } else if (norm === 'GITHUB') {
-        color = 'var(--info)';
-        border = 'var(--info)';
-        bg = 'color-mix(in srgb, var(--info) 10%, transparent)';
-      } else if (norm === 'CRON') {
-        color = 'var(--warning)';
-        border = 'var(--warning)';
-        bg = 'color-mix(in srgb, var(--warning) 10%, transparent)';
-      }
+      const label =
+        norm === 'MANUAL'
+          ? '手动'
+          : norm === 'GITHUB'
+            ? 'GitHub'
+            : norm === 'CRON'
+              ? '定时'
+              : trig;
+      const tone = norm === 'MANUAL' ? 'primary' : norm === 'CRON' ? 'warning' : 'secondary';
 
       return (
         <span
           key={trig}
-          style={{
-            padding: '2px 6px',
-            fontSize: '0.6875rem',
-            fontFamily: 'var(--font-mono)',
-            fontWeight: 700,
-            letterSpacing: '0.05em',
-            textTransform: 'uppercase',
-            border: `1px solid ${border}`,
-            backgroundColor: bg,
-            color,
-          }}
+          className={`m3-filter-chip is-${tone}`}
         >
-          {norm}
+          {label}
         </span>
       );
     });
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="orin-page orin-page--pipelines" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Top Header & Search / Filters */}
       <div
         style={{
@@ -124,7 +94,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
               fontFamily: 'var(--font-mono)',
             }}
           >
-            流水线管理 ({pipelines.length})
+            流水线 ({pipelines.length})
           </h1>
         </div>
 
@@ -162,34 +132,40 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                   cursor: 'pointer',
                 }}
               >
-                CLEAR
+                清空
               </button>
             )}
           </div>
 
           {/* Trigger Mode Filter Chips */}
           <div style={{ display: 'flex', gap: '4px' }}>
-            {(['ALL', 'MANUAL', 'GITHUB', 'CRON'] as const).map((mode) => (
+            {([
+              { value: 'ALL', label: '全部' },
+              { value: 'MANUAL', label: '手动' },
+              { value: 'GITHUB', label: 'GitHub' },
+              { value: 'CRON', label: '定时' },
+            ] as const).map((mode) => (
               <button
-                key={mode}
+                key={mode.value}
                 type="button"
-                onClick={() => setTriggerFilter(mode)}
+                aria-pressed={triggerFilter === mode.value}
+                onClick={() => setTriggerFilter(mode.value)}
                 style={{
                   padding: '7px 10px',
                   fontSize: '0.75rem',
                   fontFamily: 'var(--font-mono)',
                   fontWeight: 600,
                   backgroundColor:
-                    triggerFilter === mode ? 'var(--primary)' : 'var(--card-surface)',
+                    triggerFilter === mode.value ? 'var(--primary)' : 'var(--card-surface)',
                   color:
-                    triggerFilter === mode
+                    triggerFilter === mode.value
                       ? 'var(--button-primary-text)'
                       : 'var(--text-secondary)',
                   border: '1px solid var(--split)',
                   cursor: 'pointer',
                 }}
               >
-                {mode}
+                {mode.label}
               </button>
             ))}
           </div>
@@ -208,7 +184,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
               cursor: 'pointer',
             }}
           >
-            EVALUATE AVERAGE DURATION
+            评估平均耗时
           </button>
 
           <button
@@ -225,7 +201,8 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
               cursor: 'pointer',
             }}
           >
-            + NEW PIPELINE
+            <span className="material-symbols-rounded" aria-hidden="true">add</span>
+            新建流水线
           </button>
         </div>
       </div>
@@ -242,7 +219,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
           }}
         >
           {pipelines.length === 0
-            ? '未找到流水线配置。点击上方 "+ NEW PIPELINE" 快速创建。'
+            ? '未找到流水线配置。点击上方“新建流水线”开始创建。'
             : '未找到匹配的流水线。可尝试清空搜索条件或切换触发模式过滤。'}
         </div>
       ) : (
@@ -273,35 +250,17 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                 >
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                      <span
-                        style={{
-                          fontSize: '1.125rem',
-                          fontWeight: 700,
-                          fontFamily: 'var(--font-mono)',
-                          color: 'var(--title-color)',
-                          cursor: 'pointer',
-                        }}
+                      <button
+                        type="button"
+                        className="orin-text-button"
                         onClick={() => onViewPipeline(pipeline)}
                       >
+                        <md-ripple />
                         {pipeline.name}
-                      </span>
+                      </button>
 
-                      <span
-                        style={{
-                          fontSize: '0.6875rem',
-                          fontWeight: 600,
-                          fontFamily: 'var(--font-mono)',
-                          padding: '2px 6px',
-                          backgroundColor: pipeline.enabled
-                            ? 'color-mix(in srgb, var(--success) 12%, transparent)'
-                            : 'color-mix(in srgb, var(--text-muted) 12%, transparent)',
-                          color: pipeline.enabled ? 'var(--success)' : 'var(--text-muted)',
-                          border: `1px solid ${
-                            pipeline.enabled ? 'var(--success)' : 'var(--split)'
-                          }`,
-                        }}
-                      >
-                        {pipeline.enabled ? 'ENABLED' : 'DISABLED'}
+                      <span className={`m3-state-chip${pipeline.enabled ? ' is-success' : ''}`}>
+                        {pipeline.enabled ? '已启用' : '已停用'}
                       </span>
 
                       {/* Trigger Mode Badges */}
@@ -310,20 +269,10 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                       </div>
 
                       {/* Average Duration Evaluation Badge */}
-                      <span
-                        style={{
-                          fontSize: '0.6875rem',
-                          fontWeight: 600,
-                          fontFamily: 'var(--font-mono)',
-                          padding: '2px 8px',
-                          backgroundColor: 'var(--background-secondary)',
-                          color: m && m.runsCount > 0 ? 'var(--primary)' : 'var(--text-muted)',
-                          border: '1px solid var(--split)',
-                        }}
-                      >
+                      <span className={`m3-state-chip${m && m.runsCount > 0 ? ' is-primary' : ''}`}>
                         {m && m.runsCount > 0
-                          ? `AVG: ${(m.avgDurationMs / 1000).toFixed(2)}s (${m.runsCount}次运行)`
-                          : 'AVG: 无历史运行'}
+                          ? `平均 ${(m.avgDurationMs / 1000).toFixed(2)}s (${m.runsCount}次运行)`
+                          : '暂无历史运行'}
                       </span>
                     </div>
 
@@ -340,17 +289,17 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                       }}
                     >
                       <div>
-                        REPOSITORY: <strong>{pipeline.repository || 'ALL (ANY)'}</strong>
+                        仓库：<strong>{pipeline.repository || '全部仓库'}</strong>
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span>MANUAL AUTH:</span>
+                        <span>手动触发令牌：</span>
                         <strong
                           style={{
                             color: pipeline.hasManualToken ? 'var(--success)' : 'var(--warning)',
                           }}
                         >
-                          {pipeline.hasManualToken ? 'CONFIGURED' : 'NOT SET'}
+                          {pipeline.hasManualToken ? '已配置' : '未设置'}
                         </strong>
                       </div>
                     </div>
@@ -372,7 +321,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                         cursor: 'pointer',
                       }}
                     >
-                      VIEW (查看)
+                      查看详情
                     </button>
 
                     <button
@@ -389,7 +338,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                         cursor: 'pointer',
                       }}
                     >
-                      EDIT (编辑)
+                      编辑配置
                     </button>
 
                     <button
@@ -408,7 +357,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                         opacity: pipeline.enabled ? 1 : 0.5,
                       }}
                     >
-                      TRIGGER (触发)
+                      触发
                     </button>
 
                     <button
@@ -429,7 +378,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                         cursor: 'pointer',
                       }}
                     >
-                      DELETE
+                      删除
                     </button>
                   </div>
                 </div>
@@ -443,14 +392,14 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                 >
                   <div
                     style={{
-                      fontSize: '0.75rem',
-                      fontFamily: 'var(--font-mono)',
-                      color: 'var(--text-muted)',
+                      fontSize: '0.82rem',
+                      fontFamily: 'var(--font-sans)',
+                      color: 'var(--text-secondary)',
                       marginBottom: '8px',
-                      textTransform: 'uppercase',
+                      fontWeight: 600,
                     }}
                   >
-                    Action Execution Steps ({pipeline.actions.length}):
+                    执行步骤（{pipeline.actions.length}）
                   </div>
                   {pipeline.actions.length === 0 ? (
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
@@ -492,7 +441,7 @@ export const PipelinesView: React.FC<PipelinesViewProps> = ({
                                 cursor: 'pointer',
                               }}
                             >
-                              EDIT SCRIPT
+                              编辑脚本
                             </button>
                           )}
                         </div>
