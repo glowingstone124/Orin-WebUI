@@ -197,14 +197,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
   };
 
   return (
-    <div className="orin-page orin-page--jobs" style={{ display: 'flex', flexDirection: 'column', gap: '20px', height: 'calc(100vh - 120px)' }}>
-      {/* Keyframe animation for subtle industrial live pulse (zero glow, 0px radius) */}
-      <style>{`
-        @keyframes livePulse {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.25; }
-        }
-      `}</style>
+    <div className="orin-page orin-page--jobs">
 
       {/* Top Header & Filters */}
       <div
@@ -315,15 +308,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
       </div>
 
       {/* Main Two-Pane View */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(330px, 400px) 1fr',
-          gap: '16px',
-          flex: 1,
-          minHeight: 0,
-        }}
-      >
+      <div className="orin-two-pane">
         {/* Left Pane: Job List */}
         <div
           style={{
@@ -453,7 +438,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                                   height: '6px',
                                   backgroundColor:
                                     j.status === 'RUNNING' ? 'var(--primary)' : 'var(--warning)',
-                                  animation: 'livePulse 1.2s ease-in-out infinite',
+                                  animation: 'orin-live-pulse 1.2s ease-in-out infinite',
                                 }}
                               />
                               {j.status === 'RUNNING' ? '执行中' : '排队中'}
@@ -604,7 +589,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                               height: '6px',
                               backgroundColor:
                                 jobDetail.status === 'RUNNING' ? 'var(--primary)' : 'var(--warning)',
-                              animation: 'livePulse 1.2s ease-in-out infinite',
+                              animation: 'orin-live-pulse 1.2s ease-in-out infinite',
                             }}
                           />
                           {jobDetail.status === 'RUNNING' ? '执行中' : '排队中'}

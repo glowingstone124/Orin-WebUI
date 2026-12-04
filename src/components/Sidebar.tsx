@@ -64,7 +64,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 className="orin-nav-link m3-ripple-host"
                 onClick={() => onSelectView(item.id)}
-                title={`快捷键: Alt+${item.shortcut} 或 ${item.shortcut}`}
+                title={`${item.label}（Alt+${item.shortcut}）`}
                 aria-current={isActive ? 'page' : undefined}
               >
                 <md-ripple />

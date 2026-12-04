@@ -148,23 +148,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Metrics Row */}
-      <div
-        className="orin-stat-grid"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '16px',
-        }}
-      >
+      <div className="orin-stat-grid">
         {cards.map((c, idx) => (
           <button
             type="button"
             key={idx}
             onClick={c.action}
             className="orin-stat-card"
-            style={{
-              padding: '16px 20px',
-            }}
+            style={{ '--orin-stagger': idx } as React.CSSProperties}
           >
             <md-ripple />
             <div

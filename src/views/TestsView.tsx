@@ -184,15 +184,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
       </div>
 
       {/* Main Two-Pane View */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(330px, 400px) 1fr',
-          gap: '16px',
-          flex: 1,
-          minHeight: 0,
-        }}
-      >
+      <div className="orin-two-pane">
         {/* Left Pane: Test Run List */}
         <div
           style={{

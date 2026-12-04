@@ -295,6 +295,14 @@ export const App: React.FC = () => {
     setConnectionError(null);
   }, []);
 
+  // Each view remounts inside the shared scroller, so reset its offset on switch.
+  useEffect(() => {
+    const content = document.getElementById('main-content');
+    if (!content || content.scrollTop === 0) return;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    content.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+  }, [view]);
+
   // Bootstrap CAS login callback or restore saved QO session on initial load.
   useEffect(() => {
     let mounted = true;
