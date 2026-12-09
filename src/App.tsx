@@ -55,6 +55,9 @@ const ScriptsView = React.lazy(() =>
 const ClusterView = React.lazy(() =>
   import('./views/ClusterView').then((m) => ({ default: m.ClusterView }))
 );
+const ServiceLogsView = React.lazy(() =>
+  import('./views/ServiceLogsView').then((m) => ({ default: m.ServiceLogsView }))
+);
 const SettingsView = React.lazy(() =>
   import('./views/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
@@ -222,6 +225,7 @@ const VIEW_MAP: Record<string, ViewType> = {
   '5': 'tests',
   '6': 'cluster',
   '7': 'settings',
+  '8': 'service-logs',
 };
 
 const CAS_SESSION_RENEW_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -515,9 +519,9 @@ export const App: React.FC = () => {
       }
 
       let digit: string | null = null;
-      if (e.code && /^Digit[1-7]$/.test(e.code)) {
+      if (e.code && /^Digit[1-8]$/.test(e.code)) {
         digit = e.code.replace('Digit', '');
-      } else if (e.key >= '1' && e.key <= '7') {
+      } else if (e.key >= '1' && e.key <= '8') {
         digit = e.key;
       }
 
@@ -727,6 +731,7 @@ export const App: React.FC = () => {
   const activeJobsCount = jobs.filter(
     (j) => j.status === 'RUNNING' || j.status === 'QUEUED'
   ).length;
+  const activeInstance = instances.find((instance) => instance.id === activeInstanceId) ?? instances[0];
 
   return (
     <div className="orin-shell">
@@ -856,6 +861,10 @@ export const App: React.FC = () => {
                 nodes={clusterNodes}
                 onRefresh={() => void refreshAll()}
               />
+            )}
+
+            {view === 'service-logs' && activeInstance && (
+              <ServiceLogsView key={JSON.stringify([activeInstance.id, activeInstance.url])} instance={activeInstance} />
             )}
 
             {view === 'settings' && (

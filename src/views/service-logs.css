@@ -1,0 +1,109 @@
+.service-logs {
+  min-width: 0;
+}
+
+.service-logs__filters,
+.service-logs__actions,
+.service-logs__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.service-logs__filters {
+  align-items: flex-end;
+  padding: 16px;
+  background: var(--md-sys-color-surface-container);
+  border-radius: var(--md-sys-shape-corner-large);
+}
+
+.service-logs__field {
+  display: grid;
+  gap: 4px;
+  min-width: min(8rem, 100%);
+  max-width: 100%;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.service-logs__filters :is(select, input) {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  background: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline);
+}
+
+.service-logs__keyword {
+  flex: 1 1 14rem;
+}
+
+.service-logs__actions label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.service-logs__entries,
+.service-logs__empty {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  background: var(--md-sys-color-surface-container-low);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-large);
+}
+
+.service-logs__entries li,
+.service-logs__empty {
+  padding: 14px 16px;
+}
+
+.service-logs__entries li + li {
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.service-logs__meta {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.service-logs__meta > strong {
+  color: var(--md-sys-color-on-surface);
+}
+
+.service-logs__meta time,
+.service-logs__entries pre {
+  font-family: var(--font-mono);
+}
+
+.service-logs__entries pre {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  font-size: 0.875rem;
+}
+
+.service-logs__level {
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  padding: 2px 6px;
+}
+
+.service-logs__level[data-level="WARN"] {
+  background: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+}
+
+.service-logs__level:is([data-level="ERROR"], [data-level="FATAL"]) {
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+
+.service-logs__older {
+  align-self: flex-start;
+}

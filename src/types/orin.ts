@@ -238,3 +238,33 @@ export interface ActionSavePayload {
   scriptContent: string;
   manifestContent?: string;
 }
+
+export interface ServiceLogSource {
+  node: string;
+  services: string[];
+}
+
+export interface ServiceLogEntry {
+  id: number;
+  timestamp: number;
+  node: string;
+  service: string;
+  level: string;
+  message: string;
+}
+
+export interface ServiceLogPage {
+  entries: ServiceLogEntry[];
+  cursor: number;
+  hasMore: boolean;
+}
+
+export interface ServiceLogQuery {
+  node?: string;
+  service?: string;
+  level?: string;
+  q?: string;
+  before?: number;
+  after?: number;
+  limit?: number;
+}

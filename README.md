@@ -23,6 +23,7 @@
   - 任务状态过滤（`QUEUED`、`RUNNING`、`SUCCESS`、`FAILED`）。
   - 双栏式任务详情与工业风实时日志终端（支持自动滚动、日志筛选、一键复制、行号索引）。
   - 构建产物 (Artifacts) 一键下载。
+- **服务日志**：汇总各节点采集的运行日志和应用主动上传的事件，支持按节点、服务、级别、关键词查询，以及实时更新和历史翻页。
 - **多节点集群拓扑 (Cluster Nodes)**：直观展示本地 Orin 主机与注册的各远程 Worker 节点，并通过主节点后端代理探测各内网节点的连通性与延迟。
 - **QuantumOriginal CAS 认证与多节点切换 (Auth & Nodes)**：通过 `@quantumoriginal/login-sdk`（`clientId: 'orin'`）接入 QuantumOriginal CAS（仅允许后端白名单内的特定用户访问），并自动续期活动会话；支持在浏览器本地维护多个 Orin 实例 HTTPS 节点档案并一键切换，同时保留可选的当前标签页应急 `Instance Token` 入口，不再在浏览器保存 `manualToken`。
 - **脚本编辑器**：Kotlin Script / Shell / `entry.toml` 语法着色、行号、回车保持缩进、`Ctrl/Cmd+S` 保存，关闭时提示未保存修改。

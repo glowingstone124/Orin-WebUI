@@ -13,12 +13,16 @@ import {
   JobLogs,
   OrinAuthInfo,
   OrinAuthMe,
+  OrinInstanceProfile,
   OrinStatus,
   OverallDurationMetrics,
   Pipeline,
   PipelineSavePayload,
   RemoteNode,
   RemoteNodeHealth,
+  ServiceLogPage,
+  ServiceLogQuery,
+  ServiceLogSource,
   CodeStats,
   CodeStatsQuery,
   TestRun,
@@ -56,7 +60,18 @@ export class NoInstanceConfiguredError extends Error {
   }
 }
 
-async function buildHeaders(initial?: HeadersInit, hasBody = false): Promise<Headers> {
+export class OrinHttpError extends Error {
+  constructor(public readonly status: number, message: string, public readonly code?: string) {
+    super(message);
+    this.name = 'OrinHttpError';
+  }
+}
+
+export function isSameInstance(a: OrinInstanceProfile | null, b: OrinInstanceProfile | null): boolean {
+  return a === b || Boolean(a && b && a.id === b.id && a.url === b.url && a.source === b.source);
+}
+
+async function buildHeaders(initial?: HeadersInit, hasBody = false, instanceId?: string): Promise<Headers> {
   const headers = new Headers(initial || {});
   if (!headers.has('Content-Type') && hasBody) {
     headers.set('Content-Type', 'application/json');
@@ -65,15 +80,16 @@ async function buildHeaders(initial?: HeadersInit, hasBody = false): Promise<Hea
   if (casToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${casToken}`);
   }
-  const instanceToken = getInstanceToken();
+  const instanceToken = getInstanceToken(instanceId);
   if (instanceToken) {
     headers.set(INSTANCE_TOKEN_HEADER, instanceToken);
   }
   return headers;
 }
 
-async function failFromResponse(response: Response): Promise<never> {
+async function failFromResponse(response: Response, assertCurrent?: () => void): Promise<never> {
   const text = await response.text();
+  assertCurrent?.();
   let json: { code?: string; message?: string } | null = null;
   try {
     json = JSON.parse(text);
@@ -97,11 +113,10 @@ async function failFromResponse(response: Response): Promise<never> {
     );
     throw new CasForbiddenError(code, message);
   }
-  throw new Error(json?.message || text || `HTTP ${response.status}: ${response.statusText}`);
+  throw new OrinHttpError(response.status, json?.message || text || `HTTP ${response.status}: ${response.statusText}`, json?.code);
 }
 
-function resolveRequestBaseUrl(): string {
-  const active = getActiveInstance();
+function resolveRequestBaseUrl(active = getActiveInstance()): string {
   if (!active) {
     throw new NoInstanceConfiguredError();
   }
@@ -115,19 +130,26 @@ function resolveRequestBaseUrl(): string {
   return active.url;
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const baseUrl = resolveRequestBaseUrl();
-  const headers = await buildHeaders(options.headers, Boolean(options.body));
+async function request<T>(path: string, options: RequestInit = {}, expected?: OrinInstanceProfile): Promise<T> {
+  const active = expected ?? getActiveInstance();
+  const baseUrl = resolveRequestBaseUrl(active);
+  const assertCurrent = () => {
+    options.signal?.throwIfAborted();
+    if (!isSameInstance(active, getActiveInstance())) throw new DOMException('实例已切换', 'AbortError');
+  };
+  assertCurrent();
+  const headers = await buildHeaders(options.headers, Boolean(options.body), active?.id);
+  assertCurrent();
   const response = await fetch(`${baseUrl}${path}`, {
     ...options,
     headers,
   });
 
-  if (!response.ok) {
-    return failFromResponse(response);
-  }
-
-  return response.json() as Promise<T>;
+  assertCurrent();
+  if (!response.ok) return failFromResponse(response, assertCurrent);
+  const data = await response.json() as T;
+  assertCurrent();
+  return data;
 }
 
 export const api = {
@@ -168,6 +190,17 @@ export const api = {
     request<JobDetail>(`/api/jobs/${encodeURIComponent(jobId)}`),
   getJobLogs: (jobId: string): Promise<JobLogs> =>
     request<JobLogs>(`/api/jobs/${encodeURIComponent(jobId)}/logs`),
+  getServiceLogSources: (instance: OrinInstanceProfile, signal: AbortSignal) =>
+    request<ServiceLogSource[]>('/api/service-logs/sources', { signal, cache: 'no-store', redirect: 'error' }, instance),
+  getServiceLogs: (instance: OrinInstanceProfile, query: ServiceLogQuery, signal: AbortSignal) => {
+    const params = new URLSearchParams();
+    for (const [name, value] of Object.entries(query)) {
+      if (value !== undefined && value !== '') params.set(name, String(value));
+    }
+    return request<ServiceLogPage>(
+      `/api/service-logs?${params}`, { signal, cache: 'no-store', redirect: 'error' }, instance,
+    );
+  },
   getClusterNodes: (): Promise<RemoteNode[]> => request<RemoteNode[]>('/api/cluster/nodes'),
   getClusterNodesHealth: (): Promise<RemoteNodeHealth[]> =>
     request<RemoteNodeHealth[]>('/api/cluster/nodes/health'),

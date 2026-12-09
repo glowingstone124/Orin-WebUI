@@ -7,6 +7,7 @@ export type ViewType =
   | 'jobs'
   | 'tests'
   | 'cluster'
+  | 'service-logs'
   | 'settings';
 
 interface SidebarProps {
@@ -31,6 +32,7 @@ const NAV_ITEMS: {
   { id: 'jobs', label: '任务队列', icon: 'list_alt', shortcut: '4', count: 'jobs' },
   { id: 'tests', label: '测试洞察', icon: 'science', shortcut: '5' },
   { id: 'cluster', label: '多节点集群', icon: 'hub', shortcut: '6' },
+  { id: 'service-logs', label: '服务日志', icon: 'receipt_long', shortcut: '8' },
   { id: 'settings', label: '服务设置', icon: 'settings', shortcut: '7' },
 ];
 
