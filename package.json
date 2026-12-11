@@ -14,6 +14,8 @@
     "@material/material-color-utilities": "^0.4.0",
     "@material/web": "^2.5.0",
     "@quantumoriginal/login-sdk": "git+https://github.com/HolographicLab/QuantumOriginal-Login-SDK.git#c406d4b9366c529c26877cc152a1e1f9a7edf63b",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "codemirror": "^6.0.2",
     "material-symbols": "^0.49.0",
     "react": "^19.0.0",

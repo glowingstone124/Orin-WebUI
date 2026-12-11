@@ -7,6 +7,7 @@ import {
   CasForbiddenError,
   InstanceAuthError,
   NoInstanceConfiguredError,
+  isSameInstance,
 } from './api/client';
 import {
   clearAllInstanceTokens,
@@ -500,6 +501,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector('.orin-cluster-shell[open]')) return;
       const hasOpenModal = Boolean(
         triggerPipeline ||
         detailPipeline ||
@@ -554,6 +556,7 @@ export const App: React.FC = () => {
   ]);
 
   const refreshAll = useCallback(async () => {
+    const instance = getActiveInstance();
     setLoading(true);
     try {
       const [st, pList, jList, tList, cList, nList, mMetrics, aList, sList] = await Promise.allSettled([
@@ -568,6 +571,7 @@ export const App: React.FC = () => {
         api.getActionSummaries(),
       ]);
 
+      if (!isSameInstance(instance, getActiveInstance())) return;
       if (st.status === 'fulfilled') {
         setStatus(st.value);
         setConnectionError(null);
@@ -588,7 +592,7 @@ export const App: React.FC = () => {
       if (aList.status === 'fulfilled') setAvailableActions(aList.value);
       if (sList.status === 'fulfilled') setScripts(sList.value);
     } finally {
-      setLoading(false);
+      if (isSameInstance(instance, getActiveInstance())) setLoading(false);
     }
   }, []);
 
@@ -732,6 +736,7 @@ export const App: React.FC = () => {
     (j) => j.status === 'RUNNING' || j.status === 'QUEUED'
   ).length;
   const activeInstance = instances.find((instance) => instance.id === activeInstanceId) ?? instances[0];
+  const shellUid = typeof casUser?.uid === 'number' && Number.isSafeInteger(casUser.uid) ? casUser.uid : null;
 
   return (
     <div className="orin-shell">
@@ -856,10 +861,13 @@ export const App: React.FC = () => {
               />
             )}
 
-            {view === 'cluster' && (
+            {view === 'cluster' && activeInstance && (
               <ClusterView
+                key={JSON.stringify([activeInstance.id, activeInstance.url, shellUid])}
+                instance={activeInstance}
                 nodes={clusterNodes}
-                onRefresh={() => void refreshAll()}
+                shellUid={shellUid}
+                onRefresh={refreshAll}
               />
             )}
 

@@ -8,6 +8,10 @@ import {
   ActionDetail,
   ActionSavePayload,
   ActionSummary,
+  ClusterNodeSystem,
+  ClusterShellCreate,
+  ClusterShellOutput,
+  ClusterShellSize,
   JobDetail,
   JobItem,
   JobLogs,
@@ -152,6 +156,66 @@ async function request<T>(path: string, options: RequestInit = {}, expected?: Or
   return data;
 }
 
+const CLUSTER_SHELL_SESSIONS = '/api/cluster/shell/sessions';
+
+/** Shell never falls back to a node token or follows a redirect. Closing may target the original, now inactive instance. */
+export function clusterShellClient(instance: OrinInstanceProfile, uid: number) {
+  async function send<T>(
+    path: string,
+    method: 'GET' | 'POST' | 'DELETE',
+    signal: AbortSignal,
+    body?: object,
+    json = false,
+  ): Promise<T> {
+    const assertAllowed = () => {
+      signal.throwIfAborted();
+      if (method !== 'DELETE' && !isSameInstance(instance, getActiveInstance())) {
+        throw new DOMException('实例已切换', 'AbortError');
+      }
+    };
+    assertAllowed();
+    const [user, token] = await Promise.all([casClient.getUser(), casClient.getToken()]);
+    assertAllowed();
+    if (!token || user?.uid !== uid || user.token !== token) {
+      throw new OrinHttpError(401, 'CAS 会话已失效，请重新登录。');
+    }
+    const headers = new Headers({ Accept: 'application/json', Authorization: `Bearer ${token}` });
+    if (body) headers.set('Content-Type', 'application/json');
+    const response = await fetch(`${resolveRequestBaseUrl(instance)}${path}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      signal,
+      cache: 'no-store',
+      credentials: 'omit',
+      redirect: 'error',
+      keepalive: method === 'DELETE',
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => null) as { code?: string } | null;
+      throw new OrinHttpError(response.status, `Shell HTTP ${response.status}`, error?.code);
+    }
+    // Deliver a successful open even if the view switched mid-request so the caller can close it on the original instance.
+    return json ? await response.json() as T : undefined as T;
+  }
+
+  function sessionPath(sessionId: string): string {
+    return `${CLUSTER_SHELL_SESSIONS}/${encodeURIComponent(sessionId)}`;
+  }
+
+  return {
+    open: (options: ClusterShellCreate, signal: AbortSignal) =>
+      send<{ sessionId: string }>(CLUSTER_SHELL_SESSIONS, 'POST', signal, options, true),
+    output: (sessionId: string, offset: number, signal: AbortSignal) =>
+      send<ClusterShellOutput>(`${sessionPath(sessionId)}/output?offset=${offset}`, 'GET', signal, undefined, true),
+    input: (sessionId: string, data: string, signal: AbortSignal) =>
+      send<void>(`${sessionPath(sessionId)}/input`, 'POST', signal, { data }),
+    resize: (sessionId: string, size: ClusterShellSize, signal: AbortSignal) =>
+      send<void>(`${sessionPath(sessionId)}/resize`, 'POST', signal, size),
+    close: (sessionId: string, signal: AbortSignal) => send<void>(sessionPath(sessionId), 'DELETE', signal),
+  };
+}
+
 export const api = {
   getAuthInfo: async (endpointUrl: string): Promise<OrinAuthInfo> => {
     const base = normalizeInstanceUrl(endpointUrl);
@@ -202,8 +266,10 @@ export const api = {
     );
   },
   getClusterNodes: (): Promise<RemoteNode[]> => request<RemoteNode[]>('/api/cluster/nodes'),
-  getClusterNodesHealth: (): Promise<RemoteNodeHealth[]> =>
-    request<RemoteNodeHealth[]>('/api/cluster/nodes/health'),
+  getClusterNodesHealth: (instance: OrinInstanceProfile, signal: AbortSignal): Promise<RemoteNodeHealth[]> =>
+    request<RemoteNodeHealth[]>('/api/cluster/nodes/health', { signal }, instance),
+  getClusterSystem: (instance: OrinInstanceProfile, signal: AbortSignal): Promise<ClusterNodeSystem[]> =>
+    request<ClusterNodeSystem[]>('/api/cluster/system', { signal, cache: 'no-store', redirect: 'error' }, instance),
   triggerPipeline: (name: string, payload: TriggerRequest): Promise<TriggerResponse> =>
     request<TriggerResponse>(`/api/pipelines/${encodeURIComponent(name)}/trigger?async=true`, {
       method: 'POST',

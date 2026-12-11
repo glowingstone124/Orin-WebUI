@@ -1,0 +1,155 @@
+.orin-cluster-header,
+.orin-cluster-actions,
+.orin-node-card__header,
+.orin-node-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.orin-cluster-header p,
+.orin-cluster-note,
+.orin-node-card__identity p {
+  margin: 0.3rem 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.orin-page--cluster .m3-banner {
+  width: 100%;
+  margin: 0;
+}
+
+.orin-cluster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+  gap: 1rem;
+  align-items: stretch;
+}
+
+.orin-node-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1rem;
+  padding: clamp(0.75rem, 2.5vw, 1.25rem);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-surface-container-low);
+}
+
+.orin-node-card__header {
+  align-items: flex-start;
+}
+
+.orin-node-card__identity {
+  min-width: 0;
+  flex: 1 1 9rem;
+}
+
+.orin-node-card__identity h2 {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.orin-node-card__footer {
+  margin-top: auto;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.orin-node-card__empty {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+.orin-node-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.orin-node-metrics > div {
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface-container);
+}
+
+.orin-node-metrics > div:first-child {
+  grid-column: 1 / -1;
+}
+
+.orin-node-metrics :where(dt, .orin-node-metrics__detail) {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 0.79rem;
+}
+
+.orin-node-metrics dd {
+  margin: 0.2rem 0 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.orin-cluster-shell {
+  width: min(52rem, calc(100% - 1.5rem));
+  padding: clamp(0.75rem, 3vw, 1.35rem);
+  overflow: auto;
+}
+
+.orin-cluster-shell__body {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+}
+
+.orin-cluster-shell :where(h2, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.orin-cluster-shell__instance,
+.orin-cluster-shell__description,
+.orin-cluster-shell__state {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 0.875rem;
+}
+
+.orin-cluster-shell__body .m3-banner {
+  width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.orin-cluster-shell__surface {
+  height: min(52dvh, 29rem);
+  min-height: 8rem;
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface-container-lowest);
+}
+
+.orin-cluster-shell__surface:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.orin-cluster-shell__terminal {
+  width: 100%;
+  height: 100%;
+}
+
+.orin-cluster-shell__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}

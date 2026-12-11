@@ -203,6 +203,45 @@ export interface RemoteNodeHealth extends RemoteNode {
   error?: string | null;
 }
 
+export interface ClusterSystemMetrics {
+  osName?: string | null;
+  kernelVersion?: string | null;
+  logicalCpuCount?: number | null;
+  cpuUsagePercent?: number | null;
+  memoryTotalBytes?: number | null;
+  memoryUsedBytes?: number | null;
+  networkRxBytes?: number | null;
+  networkTxBytes?: number | null;
+  networkRxBytesPerSecond?: number | null;
+  networkTxBytesPerSecond?: number | null;
+  timestampMs?: number | null;
+}
+
+export interface ClusterNodeSystem {
+  name: string;
+  local: boolean;
+  status: 'ok' | 'unavailable';
+  metrics?: ClusterSystemMetrics | null;
+  error?: string | null;
+}
+
+export interface ClusterShellSize {
+  rows: number;
+  cols: number;
+}
+
+export interface ClusterShellCreate extends ClusterShellSize {
+  node: string | null;
+}
+
+export interface ClusterShellOutput {
+  data: string;
+  offset: number;
+  closed: boolean;
+  exitCode?: number | null;
+  dropped?: boolean;
+}
+
 export interface TriggerRequest {
   token?: string;
   inputs?: Record<string, string>;
@@ -238,7 +277,6 @@ export interface ActionSavePayload {
   scriptContent: string;
   manifestContent?: string;
 }
-
 export interface ServiceLogSource {
   node: string;
   services: string[];
