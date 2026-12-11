@@ -1,0 +1,93 @@
+.orin-content--shell {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.orin-shell-view {
+  flex: 1 0 auto;
+  gap: 0.75rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.orin-shell-view__header,
+.orin-shell-view__controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.orin-shell-view__header {
+  justify-content: space-between;
+}
+
+.orin-shell-view__header h1 {
+  margin: 0;
+}
+
+.orin-shell-view__tools {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.orin-shell-view__tools button {
+  width: 40px;
+  min-width: 40px;
+  padding-inline: 0;
+}
+
+.orin-shell-view__controls {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.orin-shell-view__controls select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  font: inherit;
+}
+
+.orin-shell-view__surface {
+  flex: 1 1 auto;
+  position: relative;
+  min-height: 15rem;
+  min-width: 0;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface-container-lowest);
+}
+
+.orin-shell-view__surface:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.orin-shell-view__terminal {
+  position: absolute;
+  inset: 0.5rem;
+}
+
+.orin-shell-view__state,
+.orin-shell-view .m3-banner {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.orin-shell-view__state {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 760px) {
+  .orin-shell-view__surface {
+    min-height: clamp(15rem, 55dvh, 35rem);
+  }
+}

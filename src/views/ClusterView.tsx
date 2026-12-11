@@ -1,6 +1,5 @@
-import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, InstanceAuthError, OrinHttpError } from '../api/client';
-import type { ClusterShellTarget } from '../components/ClusterShellDialog';
 import type {
   ClusterNodeSystem,
   OrinInstanceProfile,
@@ -8,10 +7,6 @@ import type {
   RemoteNodeHealth,
 } from '../types/orin';
 import './cluster.css';
-
-const ClusterShellDialog = React.lazy(() =>
-  import('../components/ClusterShellDialog').then((module) => ({ default: module.ClusterShellDialog }))
-);
 
 const POLL_INTERVAL_MS = 8_000;
 const READ_TIMEOUT_MS = 10_000;
@@ -21,7 +16,7 @@ const numeric = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 interface ClusterViewProps {
   instance: OrinInstanceProfile;
   nodes: RemoteNode[];
-  shellUid: number | null;
+  onOpenShell?: (node: string | null) => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -150,14 +145,13 @@ function NodeCard({ name, local, node, health, sample, loading, onOpenShell }: N
   );
 }
 
-export const ClusterView: React.FC<ClusterViewProps> = ({ instance, nodes, shellUid, onRefresh }) => {
+export const ClusterView: React.FC<ClusterViewProps> = ({ instance, nodes, onOpenShell, onRefresh }) => {
   const [samples, setSamples] = useState<ClusterNodeSystem[] | null>(null);
   const [healthByNode, setHealthByNode] = useState(new Map<string, RemoteNodeHealth>());
   const [refreshing, setRefreshing] = useState(false);
   const [probing, setProbing] = useState(false);
   const [metricsError, setMetricsError] = useState<string | null>(null);
   const [probeError, setProbeError] = useState<string | null>(null);
-  const [target, setTarget] = useState<ClusterShellTarget | null>(null);
   const metricsRequest = useRef<AbortController | null>(null);
   const healthRequest = useRef<AbortController | null>(null);
   const pollingPaused = useRef(false);
@@ -237,9 +231,6 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ instance, nodes, shell
   const configured = new Map(nodes.map((node) => [node.name, node]));
   const reported = new Map(samples?.filter((node) => !node.local).map((node) => [node.name, node]));
   const remoteNames = new Set([...configured.keys(), ...reported.keys()]);
-  const targetExists = target?.node == null ||
-    (configured.has(target.node) && (!samples || reported.has(target.node))) ||
-    (reported.has(target.node) && configured.size === 0);
 
   return (
     <div className="orin-page orin-page--cluster">
@@ -265,27 +256,15 @@ export const ClusterView: React.FC<ClusterViewProps> = ({ instance, nodes, shell
 
       {metricsError && <p className="m3-banner m3-banner--warning" role="status">{metricsError}{samples && ' 下方保留上次采样。'}</p>}
       {probeError && <p className="m3-banner m3-banner--error" role="alert">{probeError}</p>}
-      {shellUid === null && <p className="orin-cluster-note">Shell 仅支持经授权的 CAS 管理员会话。</p>}
-
       <section className="orin-cluster-grid" aria-label="节点系统指标">
         <NodeCard name={instance.name} local sample={samples?.find((node) => node.local)}
-          loading={refreshing} onOpenShell={shellUid === null ? undefined : () => setTarget({ node: null, name: instance.name })} />
+          loading={refreshing} onOpenShell={onOpenShell && (() => onOpenShell(null))} />
         {Array.from(remoteNames, (name) => (
           <NodeCard key={name} name={name} local={false} node={configured.get(name)} sample={reported.get(name)}
             health={healthByNode.get(name)} loading={refreshing}
-            onOpenShell={shellUid === null ? undefined : () => setTarget({ node: name, name })} />
+            onOpenShell={onOpenShell && configured.has(name) ? () => onOpenShell(name) : undefined} />
         ))}
       </section>
-
-      {target && shellUid !== null && (
-        <Suspense fallback={<div className="m3-modal-loading" role="status">
-          <span>正在加载终端</span>
-          <button type="button" className="m3-action-button" onClick={() => setTarget(null)}>取消</button>
-        </div>}>
-          <ClusterShellDialog instance={instance} uid={shellUid} target={target} targetExists={targetExists}
-            onClose={() => setTarget(null)} />
-        </Suspense>
-      )}
     </div>
   );
 };

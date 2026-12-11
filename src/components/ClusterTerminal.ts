@@ -1,26 +1,17 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { clusterShellClient, isSameInstance, OrinHttpError } from '../api/client';
 import { getActiveInstance } from '../api/instances';
-import type { ClusterShellSize, OrinInstanceProfile } from '../types/orin';
+import type { ClusterShellOutput, ClusterShellSize, OrinInstanceProfile } from '../types/orin';
 import '@xterm/xterm/css/xterm.css';
 
-export interface ClusterShellTarget {
+interface ClusterShellTarget {
   node: string | null;
   name: string;
 }
 
-interface ClusterShellDialogProps {
-  instance: OrinInstanceProfile;
-  uid: number;
-  target: ClusterShellTarget;
-  targetExists: boolean;
-  onClose: () => void;
-}
-
-type ShellState =
-  | { phase: 'confirm' | 'connecting' | 'connected' }
+export type ShellState =
+  | { phase: 'idle' | 'connecting' | 'connected' }
   | { phase: 'closed'; exitCode: number | null }
   | { phase: 'error'; message: string };
 
@@ -28,7 +19,8 @@ const INPUT_CHUNK_BYTES = 4_096;
 const INPUT_QUEUE_BYTES = 32_768;
 const IO_TIMEOUT_MS = 15_000;
 const OPEN_TIMEOUT_MS = 12_000;
-const OUTPUT_INTERVAL_MS = 250;
+const STREAM_IDLE_TIMEOUT_MS = 25_000;
+const MAX_EVENT_CHARS = 24_576;
 const encoder = new TextEncoder();
 
 function shellErrorMessage(error: unknown, phase: 'open' | 'connection' = 'connection'): string {
@@ -58,22 +50,6 @@ function shellErrorMessage(error: unknown, phase: 'open' | 'connection' = 'conne
   return phase === 'open' ? '无法建立 Shell 会话。' : 'Shell 连接已中断，未自动重连。';
 }
 
-function delay(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    const done = () => {
-      window.clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = window.setTimeout(done, ms);
-    signal.addEventListener('abort', done, { once: true });
-  });
-}
-
 function writeOutput(terminal: Terminal, bytes: Uint8Array, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted || bytes.length === 0) {
@@ -100,24 +76,26 @@ function readTheme() {
   };
 }
 
-function connectShell(
+export function connectShell(
   host: HTMLDivElement,
   instance: OrinInstanceProfile,
   uid: number,
   target: ClusterShellTarget,
   setState: (state: ShellState) => void,
   setNotice: (notice: string) => void,
-): () => void {
+  setHasSelection: (hasSelection: boolean) => void,
+) {
   const api = clusterShellClient(instance, uid);
   const controller = new AbortController();
   const signal = controller.signal;
   const ioSignal = () => AbortSignal.any([signal, AbortSignal.timeout(IO_TIMEOUT_MS)]);
   const terminal = new Terminal({
-    cursorBlink: false,
+    cursorBlink: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     disableStdin: true,
     fontFamily: '"JetBrains Mono", monospace',
     fontSize: 13,
-    scrollback: 2_000,
+    minimumContrastRatio: 4.5,
+    scrollback: 5_000,
     theme: readTheme(),
   });
   const fit = new FitAddon();
@@ -135,7 +113,8 @@ function connectShell(
   let desiredSize: ClusterShellSize | null = null;
   let sentSize: ClusterShellSize | null = null;
 
-  const observer = new ResizeObserver(() => { void syncSize(); });
+  const observer = new ResizeObserver(syncSize);
+  const themeObserver = new MutationObserver(() => { terminal.options.theme = readTheme(); });
 
   function stop() {
     if (!signal.aborted) {
@@ -225,34 +204,88 @@ function connectShell(
 
   terminal.onData((data) => queueInput(encoder.encode(data)));
   terminal.onBinary((data) => queueInput(Uint8Array.from(data, (ch) => ch.charCodeAt(0))));
+  terminal.onSelectionChange(() => setHasSelection(terminal.hasSelection()));
   observer.observe(host);
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'data-theme'] });
   void document.fonts.ready.then(() => { if (!signal.aborted) void syncSize(); });
 
-  async function readOutput(id: string) {
-    while (!signal.aborted) {
-      const result = await api.output(id, offset, ioSignal());
-      if (signal.aborted) return;
-      if (typeof result.data !== 'string' || typeof result.closed !== 'boolean' ||
-          !Number.isSafeInteger(result.offset) || result.offset < offset) {
-        throw new Error('Invalid terminal output');
+  async function writeEvent(event: string): Promise<void> {
+    const result = JSON.parse(event) as ClusterShellOutput;
+    if (!result || typeof result.data !== 'string' || typeof result.closed !== 'boolean' ||
+        !Number.isSafeInteger(result.offset) || result.offset < offset) {
+      throw new Error('Invalid terminal output');
+    }
+    const bytes = Uint8Array.from(atob(result.data), (ch) => ch.charCodeAt(0));
+    if (result.offset < offset + bytes.length || (!result.dropped && result.offset !== offset + bytes.length)) {
+      throw new Error('Invalid terminal offset');
+    }
+    if (result.dropped) {
+      terminal.reset();
+      setNotice('较早的输出超过服务端保留范围，已跳过。');
+    }
+    offset = result.offset;
+    await writeOutput(terminal, bytes, signal);
+    if (result.closed && !signal.aborted) {
+      setState({ phase: 'closed', exitCode: Number.isInteger(result.exitCode) ? result.exitCode ?? null : null });
+      stop();
+    }
+  }
+
+  async function readEvents(id: string): Promise<'renew' | 'closed'> {
+    const stream = new AbortController();
+    const streamSignal = AbortSignal.any([signal, stream.signal]);
+    let timer = 0;
+    const armTimeout = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => stream.abort(new DOMException('Shell event stream timed out', 'TimeoutError')),
+        STREAM_IDLE_TIMEOUT_MS);
+    };
+    try {
+      armTimeout();
+      const response = await api.events(id, offset, streamSignal);
+      if (response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() !== 'text/event-stream' ||
+          !response.body) throw new Error('Invalid terminal stream');
+      if (terminal.options.disableStdin) {
+        terminal.options.disableStdin = false;
+        setState({ phase: 'connected' });
+        terminal.focus();
+        syncSize();
       }
-      const bytes = Uint8Array.from(atob(result.data), (ch) => ch.charCodeAt(0));
-      if (result.offset < offset + bytes.length || (!result.dropped && result.offset !== offset + bytes.length)) {
-        throw new Error('Invalid terminal offset');
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let pending = '';
+      try {
+        while (!signal.aborted) {
+          armTimeout();
+          const { value, done } = await reader.read();
+          window.clearTimeout(timer);
+          if (done) throw new Error('Terminal stream ended unexpectedly');
+          pending += value;
+          let end = pending.indexOf('\n\n');
+          while (end >= 0 && !signal.aborted) {
+            if (end > MAX_EVENT_CHARS) throw new Error('Invalid terminal event size');
+            const event = pending.slice(0, end);
+            pending = pending.slice(end + 2);
+            if (event.startsWith('event: renew\n')) return 'renew';
+            if (event.startsWith('event: expired\n')) {
+              setState({ phase: 'closed', exitCode: null });
+              stop();
+            } else if (event.startsWith('data: ')) {
+              await writeEvent(event.slice(6));
+            }
+            end = pending.indexOf('\n\n');
+          }
+          if (pending.length > MAX_EVENT_CHARS) throw new Error('Invalid terminal event size');
+        }
+        return 'closed';
+      } finally {
+        reader.releaseLock();
       }
-      if (result.dropped) {
-        terminal.reset();
-        setNotice('较早的输出超过服务端保留范围，已跳过。');
-      }
-      offset = result.offset;
-      await writeOutput(terminal, bytes, signal);
-      if (signal.aborted) return;
-      if (result.closed) {
-        setState({ phase: 'closed', exitCode: Number.isInteger(result.exitCode) ? result.exitCode ?? null : null });
-        stop();
-        return;
-      }
-      if (bytes.length === 0) await delay(OUTPUT_INTERVAL_MS, signal);
+    } catch (error: unknown) {
+      if (stream.signal.aborted) throw stream.signal.reason;
+      throw error;
+    } finally {
+      window.clearTimeout(timer);
+      stream.abort();
     }
   }
 
@@ -271,11 +304,9 @@ function connectShell(
         stop();
         return;
       }
-      terminal.options.disableStdin = false;
-      setState({ phase: 'connected' });
-      terminal.focus();
-      void syncSize();
-      await readOutput(opened.sessionId);
+      while (!signal.aborted && await readEvents(opened.sessionId) === 'renew') {
+        // Renew the stream at the last rendered byte, with a fresh CAS check.
+      }
     } catch (error: unknown) {
       if (!signal.aborted) {
         setState({ phase: 'error', message: shellErrorMessage(error, sessionId ? 'connection' : 'open') });
@@ -284,109 +315,18 @@ function connectShell(
     }
   })();
 
-  return () => {
-    stop();
-    terminal.dispose();
+  return {
+    disconnect: stop,
+    getSelection: () => terminal.getSelection(),
+    paste(text: string) {
+      if (!sessionId || signal.aborted) return;
+      terminal.focus();
+      terminal.paste(text);
+    },
+    dispose() {
+      stop();
+      themeObserver.disconnect();
+      terminal.dispose();
+    },
   };
 }
-
-export const ClusterShellDialog: React.FC<ClusterShellDialogProps> = ({ instance, uid, target, targetExists, onClose }) => {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const confirmed = useRef(false);
-  const started = useRef(false);
-  const disposeConnection = useRef<(() => void) | null>(null);
-  const [state, setState] = useState<ShellState>({ phase: 'confirm' });
-  const [notice, setNotice] = useState<string | null>(null);
-  const titleId = useId();
-  const descriptionId = useId();
-
-  const terminate = useCallback(() => {
-    disposeConnection.current?.();
-    disposeConnection.current = null;
-  }, []);
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    element.showModal();
-    const pagehide = () => {
-      terminate();
-      if (confirmed.current) setState({ phase: 'closed', exitCode: null });
-    };
-    window.addEventListener('pagehide', pagehide);
-    return () => {
-      terminate();
-      element.close();
-      window.removeEventListener('pagehide', pagehide);
-    };
-  }, [terminate]);
-
-  const bindTerminal = useCallback((host: HTMLDivElement | null) => {
-    if (host && confirmed.current && !started.current) {
-      started.current = true;
-      try {
-        disposeConnection.current = connectShell(host, instance, uid, target, setState, setNotice);
-      } catch {
-        setState({ phase: 'error', message: '无法初始化浏览器终端。' });
-      }
-    }
-  }, [instance, uid, target]);
-
-  function close() {
-    terminate();
-    dialog.current?.close();
-    onClose();
-  }
-
-  function open() {
-    if (!targetExists || confirmed.current || !isSameInstance(instance, getActiveInstance())) return;
-    confirmed.current = true;
-    setState({ phase: 'connecting' });
-  }
-
-  return (
-    <dialog className="orin-cluster-shell" ref={dialog} aria-labelledby={titleId} aria-describedby={descriptionId}
-      onCancel={(event) => { event.preventDefault(); close(); }}>
-      <div className="orin-cluster-shell__body">
-        <h2 id={titleId}>Shell：{target.name}</h2>
-        <p className="orin-cluster-shell__instance">
-          Orin 实例 {instance.name} / {instance.url || '本地开发代理'} / {target.node === null ? '当前节点' : '远程节点'}
-        </p>
-        <p className="orin-cluster-shell__description" id={descriptionId}>
-          {state.phase === 'confirm' ? '在此节点启动交互式终端。操作会在目标节点执行，终端历史不持久保存。' :
-            '关闭面板会请求结束此会话。断网时由服务端超时清理。'}
-        </p>
-        {state.phase === 'confirm' && !targetExists && (
-          <p className="m3-banner m3-banner--warning" role="alert">目标节点已不在节点列表中，请关闭后重新选择。</p>
-        )}
-        {state.phase !== 'confirm' && (
-          <>
-            <div className="orin-cluster-shell__surface">
-              <div className="orin-cluster-shell__terminal" ref={bindTerminal} />
-            </div>
-            <p className={state.phase === 'error' ? 'm3-banner m3-banner--error' : 'orin-cluster-shell__state'}
-              role={state.phase === 'error' ? 'alert' : 'status'}>
-              {state.phase === 'connecting' && '正在连接'}
-              {state.phase === 'connected' && '已连接'}
-              {state.phase === 'closed' && (state.exitCode == null ? '会话已关闭' : `会话已结束，退出码 ${state.exitCode}`)}
-              {state.phase === 'error' && state.message}
-            </p>
-          </>
-        )}
-        {notice && <p className="m3-banner m3-banner--warning" role="status">{notice}</p>}
-        <div className="orin-cluster-shell__footer">
-          <button type="button" className="m3-action-button m3-action-button--outlined" onClick={close} autoFocus>
-            <md-ripple />
-            {state.phase === 'confirm' ? '取消' : '关闭会话'}
-          </button>
-          {state.phase === 'confirm' && (
-            <button type="button" className="m3-action-button m3-action-button--primary" disabled={!targetExists} onClick={open}>
-              <md-ripple />
-              确认连接
-            </button>
-          )}
-        </div>
-      </div>
-    </dialog>
-  );
-};

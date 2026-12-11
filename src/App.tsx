@@ -59,6 +59,9 @@ const ClusterView = React.lazy(() =>
 const ServiceLogsView = React.lazy(() =>
   import('./views/ServiceLogsView').then((m) => ({ default: m.ServiceLogsView }))
 );
+const ShellView = React.lazy(() =>
+  import('./views/ShellView').then((m) => ({ default: m.ShellView }))
+);
 const SettingsView = React.lazy(() =>
   import('./views/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
@@ -227,6 +230,7 @@ const VIEW_MAP: Record<string, ViewType> = {
   '6': 'cluster',
   '7': 'settings',
   '8': 'service-logs',
+  '9': 'shell',
 };
 
 const CAS_SESSION_RENEW_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -242,6 +246,7 @@ export const App: React.FC = () => {
   const [testRuns, setTestRuns] = useState<TestRun[]>([]);
   const [codeStats, setCodeStats] = useState<CodeStats[]>([]);
   const [clusterNodes, setClusterNodes] = useState<RemoteNode[]>([]);
+  const [shellTarget, setShellTarget] = useState<{ instance: OrinInstanceProfile; node: string | null } | null>(null);
   const [metrics, setMetrics] = useState<OverallDurationMetrics | null>(null);
   const [availableActions, setAvailableActions] = useState<string[]>([]);
 
@@ -295,6 +300,7 @@ export const App: React.FC = () => {
     setScripts([]);
     setAvailableActions([]);
     setClusterNodes([]);
+    setShellTarget(null);
     setMetrics(null);
     setSelectedJobId(null);
     setConnectionError(null);
@@ -501,7 +507,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || document.querySelector('.orin-cluster-shell[open]')) return;
+      if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('.orin-shell-view__terminal'))) return;
       const hasOpenModal = Boolean(
         triggerPipeline ||
         detailPipeline ||
@@ -521,9 +527,9 @@ export const App: React.FC = () => {
       }
 
       let digit: string | null = null;
-      if (e.code && /^Digit[1-8]$/.test(e.code)) {
+      if (e.code && /^Digit[1-9]$/.test(e.code)) {
         digit = e.code.replace('Digit', '');
-      } else if (e.key >= '1' && e.key <= '8') {
+      } else if (e.key >= '1' && e.key <= '9') {
         digit = e.key;
       }
 
@@ -768,7 +774,7 @@ export const App: React.FC = () => {
           scriptsCount={scripts.length}
         />
 
-        <main id="main-content" className="orin-content" tabIndex={-1}>
+        <main id="main-content" className={view === 'shell' ? 'orin-content orin-content--shell' : 'orin-content'} tabIndex={-1}>
           {connectionError && (
             <div
               className="m3-banner m3-banner--error"
@@ -866,13 +872,27 @@ export const App: React.FC = () => {
                 key={JSON.stringify([activeInstance.id, activeInstance.url, shellUid])}
                 instance={activeInstance}
                 nodes={clusterNodes}
-                shellUid={shellUid}
+                onOpenShell={shellUid === null ? undefined : (node) => {
+                  setShellTarget({ instance: activeInstance, node });
+                  setView('shell');
+                }}
                 onRefresh={refreshAll}
               />
             )}
 
             {view === 'service-logs' && activeInstance && (
               <ServiceLogsView key={JSON.stringify([activeInstance.id, activeInstance.url])} instance={activeInstance} />
+            )}
+
+            {view === 'shell' && activeInstance && (
+              <ShellView
+                key={JSON.stringify([activeInstance.id, activeInstance.url, shellUid])}
+                instance={activeInstance}
+                nodes={clusterNodes}
+                uid={shellUid}
+                selectedNode={shellTarget && isSameInstance(shellTarget.instance, activeInstance) ? shellTarget.node : null}
+                onSelectNode={(node) => setShellTarget({ instance: activeInstance, node })}
+              />
             )}
 
             {view === 'settings' && (

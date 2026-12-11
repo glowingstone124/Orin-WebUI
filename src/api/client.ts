@@ -10,7 +10,6 @@ import {
   ActionSummary,
   ClusterNodeSystem,
   ClusterShellCreate,
-  ClusterShellOutput,
   ClusterShellSize,
   JobDetail,
   JobItem,
@@ -160,13 +159,13 @@ const CLUSTER_SHELL_SESSIONS = '/api/cluster/shell/sessions';
 
 /** Shell never falls back to a node token or follows a redirect. Closing may target the original, now inactive instance. */
 export function clusterShellClient(instance: OrinInstanceProfile, uid: number) {
-  async function send<T>(
+  async function send(
     path: string,
     method: 'GET' | 'POST' | 'DELETE',
     signal: AbortSignal,
     body?: object,
-    json = false,
-  ): Promise<T> {
+    accept = 'application/json',
+  ): Promise<Response> {
     const assertAllowed = () => {
       signal.throwIfAborted();
       if (method !== 'DELETE' && !isSameInstance(instance, getActiveInstance())) {
@@ -179,7 +178,7 @@ export function clusterShellClient(instance: OrinInstanceProfile, uid: number) {
     if (!token || user?.uid !== uid || user.token !== token) {
       throw new OrinHttpError(401, 'CAS 会话已失效，请重新登录。');
     }
-    const headers = new Headers({ Accept: 'application/json', Authorization: `Bearer ${token}` });
+    const headers = new Headers({ Accept: accept, Authorization: `Bearer ${token}` });
     if (body) headers.set('Content-Type', 'application/json');
     const response = await fetch(`${resolveRequestBaseUrl(instance)}${path}`, {
       method,
@@ -196,7 +195,7 @@ export function clusterShellClient(instance: OrinInstanceProfile, uid: number) {
       throw new OrinHttpError(response.status, `Shell HTTP ${response.status}`, error?.code);
     }
     // Deliver a successful open even if the view switched mid-request so the caller can close it on the original instance.
-    return json ? await response.json() as T : undefined as T;
+    return response;
   }
 
   function sessionPath(sessionId: string): string {
@@ -204,15 +203,15 @@ export function clusterShellClient(instance: OrinInstanceProfile, uid: number) {
   }
 
   return {
-    open: (options: ClusterShellCreate, signal: AbortSignal) =>
-      send<{ sessionId: string }>(CLUSTER_SHELL_SESSIONS, 'POST', signal, options, true),
-    output: (sessionId: string, offset: number, signal: AbortSignal) =>
-      send<ClusterShellOutput>(`${sessionPath(sessionId)}/output?offset=${offset}`, 'GET', signal, undefined, true),
+    open: async (options: ClusterShellCreate, signal: AbortSignal) =>
+      await (await send(CLUSTER_SHELL_SESSIONS, 'POST', signal, options)).json() as { sessionId: string },
+    events: (sessionId: string, offset: number, signal: AbortSignal) =>
+      send(`${sessionPath(sessionId)}/events?offset=${offset}`, 'GET', signal, undefined, 'text/event-stream'),
     input: (sessionId: string, data: string, signal: AbortSignal) =>
-      send<void>(`${sessionPath(sessionId)}/input`, 'POST', signal, { data }),
+      send(`${sessionPath(sessionId)}/input`, 'POST', signal, { data }),
     resize: (sessionId: string, size: ClusterShellSize, signal: AbortSignal) =>
-      send<void>(`${sessionPath(sessionId)}/resize`, 'POST', signal, size),
-    close: (sessionId: string, signal: AbortSignal) => send<void>(sessionPath(sessionId), 'DELETE', signal),
+      send(`${sessionPath(sessionId)}/resize`, 'POST', signal, size),
+    close: (sessionId: string, signal: AbortSignal) => send(sessionPath(sessionId), 'DELETE', signal),
   };
 }
 
