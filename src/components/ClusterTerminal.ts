@@ -17,6 +17,7 @@ export type ShellState =
 
 const INPUT_CHUNK_BYTES = 4_096;
 const INPUT_QUEUE_BYTES = 32_768;
+const INPUT_STREAM_CONNECT_MS = 4_000;
 const IO_TIMEOUT_MS = 15_000;
 const OPEN_TIMEOUT_MS = 12_000;
 const STREAM_IDLE_TIMEOUT_MS = 25_000;
@@ -110,6 +111,11 @@ export function connectShell(
   let pendingInputs: Uint8Array[] = [];
   let pendingBytes = 0;
   let writing = false;
+  let inputSocket: WebSocket | null = null;
+  let inputReady = false;
+  let inputTimeout = 0;
+  let inFlight: number[] = [];
+  let inFlightBytes = 0;
   let desiredSize: ClusterShellSize | null = null;
   let sentSize: ClusterShellSize | null = null;
 
@@ -119,6 +125,10 @@ export function connectShell(
   function stop() {
     if (!signal.aborted) {
       controller.abort();
+      window.clearTimeout(inputTimeout);
+      inputSocket?.close();
+      inputSocket = null;
+      inFlight = [];
       observer.disconnect();
       terminal.options.disableStdin = true;
       pendingInputs = [];
@@ -146,9 +156,119 @@ export function connectShell(
     void flushWrites();
   }
 
+  function takeInput(capacity = INPUT_CHUNK_BYTES): Uint8Array {
+    const packet = new Uint8Array(Math.min(capacity, pendingBytes));
+    for (let filled = 0; filled < packet.length;) {
+      const chunk = pendingInputs[0];
+      const count = Math.min(chunk.length, packet.length - filled);
+      packet.set(chunk.subarray(0, count), filled);
+      if (count === chunk.length) pendingInputs.shift();
+      else pendingInputs[0] = chunk.subarray(count);
+      filled += count;
+    }
+    pendingBytes -= packet.length;
+    return packet;
+  }
+
+  function inputStreamFailed() {
+    if (signal.aborted) return;
+    setState({ phase: 'error', message: shellErrorMessage(new Error('Terminal input stream disconnected')) });
+    if (inFlightBytes || pendingBytes) setNotice('未确认收到的终端输入不会自动重发。');
+    stop();
+  }
+
+  function armInputTimeout() {
+    window.clearTimeout(inputTimeout);
+    if (inFlight.length) inputTimeout = window.setTimeout(inputStreamFailed, IO_TIMEOUT_MS);
+  }
+
+  function connectInputStream(id: string, ticket: string): Promise<void> {
+    return new Promise((resolve) => {
+      let socket: WebSocket;
+      try {
+        socket = api.inputStream(id, ticket);
+      } catch {
+        resolve();
+        return;
+      }
+      inputSocket = socket;
+      const finish = () => {
+        window.clearTimeout(timer);
+        signal.removeEventListener('abort', finish);
+        if (!inputReady) {
+          inputSocket = null;
+          socket.close();
+        }
+        resolve();
+      };
+      const timer = window.setTimeout(finish, INPUT_STREAM_CONNECT_MS);
+      signal.addEventListener('abort', finish, { once: true });
+      socket.onclose = () => {
+        if (inputReady) inputStreamFailed();
+        else finish();
+      };
+      socket.onmessage = ({ data }) => {
+        if (signal.aborted || socket !== inputSocket) return;
+        if (!inputReady) {
+          if (data !== 'ready') return finish();
+          inputReady = true;
+          finish();
+          return;
+        }
+        if (!(data instanceof ArrayBuffer) || data.byteLength !== 4 ||
+            new DataView(data).getUint32(0) !== inFlight[0]) {
+          inputStreamFailed();
+          return;
+        }
+        inFlightBytes -= inFlight.shift()!;
+        armInputTimeout();
+        void flushWrites();
+      };
+    });
+  }
+
+  function flushSocket(socket: WebSocket) {
+    try {
+      if (!isSameInstance(instance, getActiveInstance()) || socket.readyState !== WebSocket.OPEN) {
+        throw new Error('Terminal input stream is no longer available');
+      }
+      const sendFrame = (frame: Uint8Array) => {
+        inFlight.push(frame.length);
+        inFlightBytes += frame.length;
+        if (inFlight.length === 1) armInputTimeout();
+        socket.send(frame);
+      };
+      if (desiredSize && INPUT_QUEUE_BYTES - inFlightBytes >= 5) {
+        const size = desiredSize;
+        desiredSize = null;
+        if (sentSize?.cols !== size.cols || sentSize?.rows !== size.rows) {
+          const frame = new Uint8Array(5);
+          const view = new DataView(frame.buffer);
+          frame[0] = 1;
+          view.setUint16(1, size.rows);
+          view.setUint16(3, size.cols);
+          sendFrame(frame);
+          sentSize = size;
+        }
+      }
+      while (!desiredSize && pendingBytes && inFlightBytes < INPUT_QUEUE_BYTES - 1) {
+        const packet = takeInput(Math.min(INPUT_CHUNK_BYTES, INPUT_QUEUE_BYTES - inFlightBytes - 1));
+        const frame = new Uint8Array(packet.length + 1);
+        frame.set(packet, 1);
+        sendFrame(frame);
+      }
+    } catch {
+      inputStreamFailed();
+    }
+  }
+
   // The worker serializes writes to the PTY pipe. Input and resize must not race each other.
   async function flushWrites() {
     if (writing || !sessionId || signal.aborted) return;
+    if (inputSocket) {
+      if (inputReady) flushSocket(inputSocket);
+      return;
+    }
     writing = true;
     let sendingInput = false;
     try {
@@ -166,16 +286,7 @@ export function connectShell(
           break;
         }
         sendingInput = true;
-        const packet = new Uint8Array(Math.min(INPUT_CHUNK_BYTES, pendingBytes));
-        for (let filled = 0; filled < packet.length;) {
-          const chunk = pendingInputs[0];
-          const count = Math.min(chunk.length, packet.length - filled);
-          packet.set(chunk.subarray(0, count), filled);
-          if (count === chunk.length) pendingInputs.shift();
-          else pendingInputs[0] = chunk.subarray(count);
-          filled += count;
-        }
-        pendingBytes -= packet.length;
+        const packet = takeInput();
         await api.input(sessionId, btoa(String.fromCharCode(...packet)), ioSignal());
       }
     } catch (error: unknown) {
@@ -191,7 +302,7 @@ export function connectShell(
 
   function queueInput(bytes: Uint8Array) {
     if (!sessionId || signal.aborted || !bytes.length) return;
-    if (pendingBytes + bytes.length > INPUT_QUEUE_BYTES) {
+    if (pendingBytes + inFlightBytes + bytes.length > INPUT_QUEUE_BYTES) {
       setNotice('输入过长或积压过多；这次输入未发送。');
       return;
     }
@@ -231,7 +342,7 @@ export function connectShell(
     }
   }
 
-  async function readEvents(id: string): Promise<'renew' | 'closed'> {
+  async function readEvents(id: string, inputSetup: Promise<void>): Promise<'renew' | 'closed'> {
     const stream = new AbortController();
     const streamSignal = AbortSignal.any([signal, stream.signal]);
     let timer = 0;
@@ -246,6 +357,8 @@ export function connectShell(
       if (response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() !== 'text/event-stream' ||
           !response.body) throw new Error('Invalid terminal stream');
       if (terminal.options.disableStdin) {
+        await inputSetup;
+        signal.throwIfAborted();
         terminal.options.disableStdin = false;
         setState({ phase: 'connected' });
         terminal.focus();
@@ -304,7 +417,9 @@ export function connectShell(
         stop();
         return;
       }
-      while (!signal.aborted && await readEvents(opened.sessionId) === 'renew') {
+      const inputSetup = typeof opened.inputTicket === 'string' && /^[0-9a-f-]{36}$/.test(opened.inputTicket)
+        ? connectInputStream(opened.sessionId, opened.inputTicket) : Promise.resolve();
+      while (!signal.aborted && await readEvents(opened.sessionId, inputSetup) === 'renew') {
         // Renew the stream at the last rendered byte, with a fresh CAS check.
       }
     } catch (error: unknown) {

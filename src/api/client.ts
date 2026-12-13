@@ -204,7 +204,21 @@ export function clusterShellClient(instance: OrinInstanceProfile, uid: number) {
 
   return {
     open: async (options: ClusterShellCreate, signal: AbortSignal) =>
-      await (await send(CLUSTER_SHELL_SESSIONS, 'POST', signal, options)).json() as { sessionId: string },
+      await (await send(CLUSTER_SHELL_SESSIONS, 'POST', signal, options)).json() as {
+        sessionId: string;
+        inputTicket?: string;
+      },
+    inputStream: (sessionId: string, ticket: string): WebSocket => {
+      const url = new URL(`${resolveRequestBaseUrl(instance)}${sessionPath(sessionId)}/input-stream`, location.href);
+      if (url.protocol !== 'https:' &&
+          (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
+        throw new Error('Terminal input stream requires HTTPS');
+      }
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      const socket = new WebSocket(url, ['orin-pty-input-v1', ticket]);
+      socket.binaryType = 'arraybuffer';
+      return socket;
+    },
     events: (sessionId: string, offset: number, signal: AbortSignal) =>
       send(`${sessionPath(sessionId)}/events?offset=${offset}`, 'GET', signal, undefined, 'text/event-stream'),
     input: (sessionId: string, data: string, signal: AbortSignal) =>

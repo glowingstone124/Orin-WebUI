@@ -25,6 +25,7 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:9912',
         changeOrigin: true,
+        ws: true,
       },
       '/remote': {
         target: 'http://localhost:9912',
