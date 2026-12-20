@@ -86,6 +86,7 @@ export interface Pipeline {
   actions: string[];
   autoTest?: boolean;
   codeStats?: boolean;
+  pushBranch?: string | null;
   testTool?: string;
   testCommand?: string | null;
   testAction?: string | null;
@@ -102,6 +103,7 @@ export interface PipelineSavePayload {
   actions: string[];
   autoTest?: boolean;
   codeStats?: boolean;
+  pushBranch?: string | null;
   testTool?: string;
   testCommand?: string | null;
   testAction?: string | null;

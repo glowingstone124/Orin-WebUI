@@ -4,6 +4,7 @@ export type ViewType =
   | 'dashboard'
   | 'pipelines'
   | 'scripts'
+  | 'compute'
   | 'jobs'
   | 'tests'
   | 'cluster'
@@ -32,6 +33,7 @@ const NAV_ITEMS: {
   { id: 'scripts', label: '动作脚本库', icon: 'terminal', shortcut: '3', count: 'scripts' },
   { id: 'jobs', label: '任务队列', icon: 'list_alt', shortcut: '4', count: 'jobs' },
   { id: 'tests', label: '测试洞察', icon: 'science', shortcut: '5' },
+  { id: 'compute', label: '远程计算', icon: 'memory', shortcut: '0' },
   { id: 'cluster', label: '多节点集群', icon: 'hub', shortcut: '6' },
   { id: 'service-logs', label: '服务日志', icon: 'receipt_long', shortcut: '8' },
   { id: 'shell', label: 'Shell', icon: 'terminal', shortcut: '9' },

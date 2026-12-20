@@ -56,6 +56,12 @@ const ScriptsView = React.lazy(() =>
 const ClusterView = React.lazy(() =>
   import('./views/ClusterView').then((m) => ({ default: m.ClusterView }))
 );
+const ComputeView = React.lazy(() => import('./views/ComputeView'));
+const pairing = /^#compute=([0-9a-f]{64})$/.exec(location.hash);
+if (pairing) {
+  sessionStorage.setItem('orin.compute.pair', pairing[1]);
+  history.replaceState(history.state, '', location.pathname + location.search);
+}
 const ServiceLogsView = React.lazy(() =>
   import('./views/ServiceLogsView').then((m) => ({ default: m.ServiceLogsView }))
 );
@@ -231,6 +237,7 @@ const VIEW_MAP: Record<string, ViewType> = {
   '7': 'settings',
   '8': 'service-logs',
   '9': 'shell',
+  '0': 'compute',
 };
 
 const CAS_SESSION_RENEW_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -238,7 +245,7 @@ const CAS_SESSION_RETRY_INTERVAL_MS = 5 * 60 * 1000;
 
 export const App: React.FC = () => {
   const { theme, seedColor, seedPresets, setSeedColor, toggleTheme } = useM3Theme();
-  const [view, setView] = useState<ViewType>('dashboard');
+  const [view, setView] = useState<ViewType>(() => sessionStorage.getItem('orin.compute.pair') ? 'compute' : 'dashboard');
   const [status, setStatus] = useState<OrinStatus | null>(null);
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [scripts, setScripts] = useState<ActionSummary[]>([]);
@@ -527,9 +534,9 @@ export const App: React.FC = () => {
       }
 
       let digit: string | null = null;
-      if (e.code && /^Digit[1-9]$/.test(e.code)) {
+      if (e.code && /^Digit[0-9]$/.test(e.code)) {
         digit = e.code.replace('Digit', '');
-      } else if (e.key >= '1' && e.key <= '9') {
+      } else if (e.key >= '0' && e.key <= '9') {
         digit = e.key;
       }
 
@@ -878,6 +885,10 @@ export const App: React.FC = () => {
                 }}
                 onRefresh={refreshAll}
               />
+            )}
+
+            {view === 'compute' && activeInstance && (
+              <ComputeView key={JSON.stringify([activeInstance.id,activeInstance.url,shellUid])} instance={activeInstance} loggedIn={shellUid !== null} />
             )}
 
             {view === 'service-logs' && activeInstance && (

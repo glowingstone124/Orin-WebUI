@@ -855,6 +855,11 @@ export const JobsView: React.FC<JobsViewProps> = ({
                 </div>
               </div>
 
+              {jobDetail.logs?.match(/^\[Resources\] CPU ([0-9.]+) core-seconds, peak memory ([0-9.]+) GiB/m)?.slice(1).map((value, index) => (
+                <span key={index} style={{ fontVariantNumeric: 'tabular-nums', paddingInline: 12 }}>
+                  {index === 0 ? 'CPU 用量 ' + value + ' 核秒' : '内存峰值 ' + value + ' GiB'}
+                </span>
+              ))}
               {/* Logs Area */}
               <div style={{ flex: 1, minHeight: 0 }}>
                 <LogViewer

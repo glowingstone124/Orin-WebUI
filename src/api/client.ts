@@ -229,6 +229,13 @@ export function clusterShellClient(instance: OrinInstanceProfile, uid: number) {
   };
 }
 
+export function computeRequest<T>(instance: OrinInstanceProfile, action = '', data: unknown = {}, signal?: AbortSignal) {
+  return request<T>('/api/compute' + (action ? '/' + action : ''), {
+    method: action ? 'POST' : 'GET', body: action ? JSON.stringify(data) : undefined,
+    cache: 'no-store', redirect: 'error', signal,
+  }, instance);
+}
+
 export const api = {
   getAuthInfo: async (endpointUrl: string): Promise<OrinAuthInfo> => {
     const base = normalizeInstanceUrl(endpointUrl);

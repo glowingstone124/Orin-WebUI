@@ -25,6 +25,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
 
   const [name, setName] = useState('');
   const [enabled, setEnabled] = useState(true);
+  const [pushBranch, setPushBranch] = useState('');
   const [repository, setRepository] = useState('');
   const [triggers, setTriggers] = useState<string[]>(['manual']);
   const [manualToken, setManualToken] = useState('');
@@ -51,6 +52,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
       if (mode === 'edit' && pipeline) {
         setName(pipeline.name);
         setEnabled(pipeline.enabled);
+        setPushBranch(pipeline.pushBranch || '');
         setRepository(pipeline.repository || '');
         setTriggers([...pipeline.triggers]);
         setManualToken('');
@@ -65,6 +67,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
         setName('');
         setEnabled(true);
         setRepository('');
+        setPushBranch('');
         setTriggers(['manual']);
         setManualToken('');
         setClearManualToken(false);
@@ -133,6 +136,7 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
     const payload: PipelineSavePayload = {
       name: name.trim(),
       enabled,
+      pushBranch: triggers.includes('github.push') ? pushBranch.trim() : '',
       repository: repository.trim() || null,
       triggers,
       manualToken: manualToken.trim() || null,
@@ -301,6 +305,11 @@ export const PipelineFormModal: React.FC<PipelineFormModalProps> = ({
               fontFamily: 'var(--font-mono)',
             }}
           />
+          {triggers.includes('github.push') && <label style={{ display: 'grid', gap: 6, marginTop: 12 }}>
+            推送分支（留空匹配所有分支和标签）
+            <input value={pushBranch} onChange={e => setPushBranch(e.target.value)} placeholder="master"
+              style={{ padding: '8px 12px', border: '1px solid var(--split)', background: 'var(--background)', color: 'var(--text-main)' }} />
+          </label>}
         </div>
 
         <div>

@@ -1,0 +1,128 @@
+.compute-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 29%) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+.compute-grid aside,
+.compute-card,
+.compute label {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+.compute-card,
+.compute-pair {
+  padding: 20px;
+  background: var(--md-sys-color-surface-container-low);
+  border-radius: var(--md-sys-shape-corner-large);
+  min-width: 0;
+}
+.compute-row,
+.compute-actions,
+.compute-pair {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+.compute-actions {
+  justify-content: flex-end;
+}
+.compute-pair {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+.compute label {
+  gap: 6px;
+  font-size: 14px;
+}
+.compute :is(input, select, textarea) {
+  font: inherit;
+  color: inherit;
+  background: var(--md-sys-color-surface-container-lowest);
+  padding: 12px;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-small);
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+.compute :is(textarea, pre, code) {
+  font: 13px/1.65 var(--font-mono);
+  overflow-wrap: anywhere;
+  resize: vertical;
+}
+.compute :is(p, dl, dd, h2, h3, pre) {
+  margin: 0;
+}
+.compute :is(p, dt, small) {
+  font-size: 13px;
+  color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+.compute-fields {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+}
+.compute-fields div {
+  background: var(--md-sys-color-surface-container);
+  padding: 14px;
+  border-radius: var(--md-sys-shape-corner-medium);
+}
+.compute dd {
+  font-variant-numeric: tabular-nums;
+  font-size: 18px;
+  margin-top: 6px;
+}
+.compute-history {
+  display: grid;
+  gap: 4px;
+  max-height: 55vh;
+  overflow: auto;
+  padding: 4px;
+}
+.compute-history button {
+  display: grid;
+  gap: 6px;
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-medium);
+  padding: 12px;
+  cursor: pointer;
+}
+.compute-history button:hover {
+  background: var(--md-sys-color-surface-container-high);
+}
+.compute-history button[aria-current='true'] {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+.compute :focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+.compute-log {
+  white-space: pre-wrap;
+  overflow: auto;
+  min-height: 140px;
+  max-height: 52vh;
+  border-radius: var(--md-sys-shape-corner-medium);
+  padding: 16px;
+  background: var(--md-sys-color-surface-container-high);
+}
+@container orin-page (max-width: 780px) {
+  .compute-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .compute-grid aside {
+    grid-row: 2;
+  }
+  .compute-card {
+    padding: 14px;
+  }
+}
