@@ -153,7 +153,7 @@ export default function ComputeView({
   const [profile, setProfile] = useState('python');
   const [scripts, setScripts] = useState(presets);
   const [sha, setSha] = useState('');
-  const [files, setFiles] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [hosts, setHosts] = useState('');
   const [limits, setLimits] = useState<Limits>({ cpu: 2, memoryMiB: 2048, timeoutSeconds: 300 });
   const [plan, setPlan] = useState<Plan>();
@@ -205,6 +205,7 @@ export default function ComputeView({
   async function submit() {
     const inputs: Record<string, string> = {};
     if (!lattice) {
+      const files = Array.from(fileInput.current?.files || []);
       if (files.reduce((sum, file) => sum + file.size, 0) > 620000 || files.length > 32)
         throw Error('最多 32 个文件，合计不超过 620 KB');
       for (const file of files) {
@@ -232,6 +233,8 @@ export default function ComputeView({
       sessions: old?.sessions || [],
     }));
     setActive(response.jobId);
+    setHosts('');
+    setPlan(undefined);
   }
   if (!loggedIn)
     return (
@@ -278,7 +281,7 @@ export default function ComputeView({
           </button>
           <button
             className={primary}
-            disabled={busy || !overview}
+            disabled={busy || !overview || instance.url !== 'https://local-1.qoriginal.vip'}
             onClick={() =>
               act(async () => {
                 await computeRequest(instance, 'pair', { challenge: pair });
@@ -401,7 +404,7 @@ export default function ComputeView({
                 </label>
                 <label>
                   输入文件
-                  <input type="file" multiple onChange={(e) => setFiles(Array.from(e.target.files || []))} />
+                  <input type="file" multiple ref={fileInput} />
                 </label>
                 <p>
                   从 <code>input/</code> 读取文件，写入 <code>output/</code> 的结果将打包为 ZIP，最多 32

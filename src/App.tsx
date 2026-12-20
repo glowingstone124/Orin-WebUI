@@ -18,6 +18,7 @@ import {
   loadDeployedInstances,
   probeInstance,
   setActiveInstanceId,
+  upsertInstanceProfile,
 } from './api/instances';
 import { bootstrapCasSession, refreshCasSessionNow, signOutCas } from './auth/cas';
 import { Header } from './components/Header';
@@ -59,6 +60,11 @@ const ClusterView = React.lazy(() =>
 const ComputeView = React.lazy(() => import('./views/ComputeView'));
 const pairing = /^#compute=([0-9a-f]{64})$/.exec(location.hash);
 if (pairing) {
+  // Pair only with the desktop client's fixed controller, never a URL supplied by the link.
+  const url = 'https://local-1.qoriginal.vip';
+  const target = getInstanceProfiles().find((profile) => profile.url === url);
+  if (target) setActiveInstanceId(target.id);
+  else upsertInstanceProfile({ name: 'local-1', url });
   sessionStorage.setItem('orin.compute.pair', pairing[1]);
   history.replaceState(history.state, '', location.pathname + location.search);
 }
